@@ -6,6 +6,8 @@ package procevents
 import (
 	"bytes"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -26,6 +28,13 @@ import (
 const (
 	kernelPid = uint32(0)
 )
+
+type procReader interface {
+	scan(string) ([]procs, map[uint32]struct{}, error)
+	enabled() bool
+}
+
+var procReaders = make(map[string]procReader)
 
 type procs struct {
 	ppid              uint32
@@ -221,9 +230,7 @@ func pushExecveEvents(procPath string, p procs, inInitTreeMap map[uint32]struct{
 	}
 }
 
-func pushEvents(procPath string, ps []procs) {
-	inInitTreeMap := writeExecveMap(ps)
-
+func pushEvents(procPath string, ps []procs, inInitTreeMap map[uint32]struct{}) {
 	sort.Slice(ps, func(i, j int) bool {
 		return ps[i].ppid < ps[j].ppid
 	})
@@ -233,13 +240,53 @@ func pushEvents(procPath string, ps []procs) {
 	}
 }
 
+type procReaderError struct {
+	errs map[string]error
+}
+
+func newProcReaderErr() *procReaderError {
+	return &procReaderError{make(map[string]error)}
+}
+
+func (e *procReaderError) Error() string {
+	var errorStr strings.Builder
+	for readerName, err := range e.errs {
+		fmt.Fprintf(&errorStr, "failed to list running processes via %s: %v", readerName, err)
+	}
+	return errorStr.String()
+}
+
 func GetRunningProcs() error {
-	procs, err := listRunningProcs(option.Config.ProcFS)
-	if err != nil {
-		logger.GetLogger().Error(fmt.Sprintf("Failed to list running processes from '%s'", option.Config.ProcFS), logfields.Error, err)
-		return err
+	var processes []procs
+	var inInitTreeMap map[uint32]struct{}
+	var err error
+
+	// Try the enabled readers in sorted key order, stopping at the
+	// first one that succeeds.
+	sortedKeys := slices.Sorted(maps.Keys(procReaders))
+	procReaderErr := newProcReaderErr()
+	for _, key := range sortedKeys {
+		reader := procReaders[key]
+		if !reader.enabled() {
+			continue
+		}
+		processes, inInitTreeMap, err = reader.scan(option.Config.ProcFS)
+		if err == nil {
+			break
+		}
+		procReaderErr.errs[key] = err
 	}
 
-	pushEvents(option.Config.ProcFS, procs)
-	return nil
+	// error nil means last reader.scan was successful
+	if err == nil {
+		pushEvents(option.Config.ProcFS, processes, inInitTreeMap)
+		if len(procReaderErr.errs) > 0 {
+			// Only warn in this case since we were still able to load initial proc scan
+			logger.GetLogger().Warn(procReaderErr.Error())
+		}
+	} else {
+		// Error log this time since we weren't able to load initial proc scan
+		logger.GetLogger().Error(procReaderErr.Error())
+	}
+	return err
 }
