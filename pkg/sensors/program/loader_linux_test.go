@@ -5,6 +5,8 @@ package program
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -49,4 +51,28 @@ func TestFullVerifierError(t *testing.T) {
 	require.NotNil(t, full)
 	require.Contains(t, strings.Join(full.Log, "\n"), "r0 = 4242",
 		"the full log should show the path that passed")
+}
+
+func TestSetRateLimitHashKey(t *testing.T) {
+	require.NoError(t, setRateLimitHashKey(&ebpf.CollectionSpec{}))
+
+	k1, err := getRateLimitHashKey()
+	require.NoError(t, err)
+	require.NotEqual(t, [2]uint64{}, k1)
+
+	k2, err := getRateLimitHashKey()
+	require.NoError(t, err)
+	require.Equal(t, k1, k2)
+
+	objPath := filepath.Join("..", "..", "..", "bpf", "objs", "bpf_generic_kprobe_v61.o")
+	if _, err := os.Stat(objPath); errors.Is(err, os.ErrNotExist) {
+		t.Skip("BPF objects not built")
+	}
+	spec, err := ebpf.LoadCollectionSpec(objPath)
+	require.NoError(t, err)
+	require.NoError(t, setRateLimitHashKey(spec))
+
+	var got [2]uint64
+	require.NoError(t, spec.Variables[rateLimitHashKeyVar].Get(&got))
+	require.Equal(t, k1, got)
 }
