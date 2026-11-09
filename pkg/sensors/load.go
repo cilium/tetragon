@@ -78,6 +78,27 @@ func (s *Sensor) createDirs(bpfDir string) {
 }
 
 func (s *Sensor) removeDirs() {
+	// Selector maps for shared kprobe.multi are pinned in per-hook
+	// subdirectories under the policy's program directory. Use the map pin
+	// paths to remove the hook directories before their parent directories.
+	programDirs := make(map[string]bool)
+	for _, p := range s.Progs {
+		programDirs[p.PinPath] = true
+	}
+	removed := make(map[string]bool)
+	for _, m := range s.Maps {
+		if !m.IsOwner() || m.Type != program.MapTypeProgram || m.PinPath == "" {
+			continue
+		}
+		dir := filepath.Dir(m.PinPath)
+		if programDirs[dir] || removed[dir] {
+			continue
+		}
+		removed[dir] = true
+		if err := os.Remove(filepath.Join(s.BpfDir, dir)); err != nil && !os.IsNotExist(err) {
+			logger.GetLogger().Warn("Failed to remove map dir", "dir", dir, logfields.Error, err)
+		}
+	}
 	// Remove all the program dirs
 	for _, p := range s.Progs {
 		if err := os.Remove(filepath.Join(s.BpfDir, p.PinPath)); err != nil {
