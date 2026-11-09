@@ -167,6 +167,13 @@ type Program struct {
 	// available when option.Config.KeepCollection is true
 	LC *LoadedCollection
 
+	// SharedStats should be true in cases where we have shared programs
+	// across different attach points. For now, this is true only for
+	// shared multi-kprobe programs.
+	// When this is true, collectors skip stats from this program to avoid
+	// reporting duplicate metrics.
+	SharedStats bool
+
 	// Initialized map of constants to be populated in the program at
 	// loading time.
 	RewriteConstants map[string]any
