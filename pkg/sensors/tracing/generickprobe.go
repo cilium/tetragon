@@ -542,6 +542,14 @@ func createGenericKprobeSensor(
 		kprobes = spec.KProbes
 	}
 
+	kprobes = slices.Clone(kprobes)
+	for i := range kprobes {
+		kprobes[i].Selectors = slices.Clone(kprobes[i].Selectors)
+		if err := appendMacrosSelectors(kprobes[i].Selectors, spec.SelectorsMacros); err != nil {
+			return nil, fmt.Errorf("append macros selectors: %w", err)
+		}
+	}
+
 	has := hasMapsSetup(spec, kprobes, fentry)
 
 	if fentry {
@@ -582,9 +590,6 @@ func createGenericKprobeSensor(
 	dups := NewDupInstance()
 
 	for i := range kprobes {
-		if err := appendMacrosSelectors(kprobes[i].Selectors, spec.SelectorsMacros); err != nil {
-			return nil, fmt.Errorf("append macros selectors: %w", err)
-		}
 		// Checked after macro expansion so that actions added by macros are
 		// rejected too.
 		// TODO support enforcement for fentries
