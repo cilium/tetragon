@@ -214,3 +214,24 @@ func TestPolicyModeWithMacrosEdgeCases(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicyHandlerPreservesSelectorsOnMacroError(t *testing.T) {
+	policy := &v1alpha1.TracingPolicy{
+		Spec: v1alpha1.TracingPolicySpec{
+			KProbes: []v1alpha1.KProbeSpec{{
+				Call: "security_file_open",
+				Selectors: []v1alpha1.KProbeSelector{
+					{Macros: []string{"deny"}},
+					{Macros: []string{"missing"}},
+				},
+			}},
+			SelectorsMacros: map[string]v1alpha1.KProbeSelector{
+				"deny": {MatchActions: []v1alpha1.ActionSelector{{Action: "Override", ArgError: -1}}},
+			},
+		},
+	}
+	want := policy.Spec.DeepCopy()
+	_, err := (policyHandler{}).PolicyHandler(policy, policyfilter.NoFilterID)
+	require.ErrorContains(t, err, "undefined macro 'missing'")
+	require.Equal(t, want, &policy.Spec)
+}

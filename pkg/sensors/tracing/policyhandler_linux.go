@@ -47,13 +47,14 @@ type policyInfo struct {
 func newPolicyInfo(
 	policy tracingpolicy.TracingPolicy,
 	policyID policyfilter.PolicyID,
+	spec *v1alpha1.TracingPolicySpec,
 ) (*policyInfo, error) {
 	return newPolicyInfoFromSpec(
 		policy.TpDomain(),
 		policy.TpNamespace(),
 		policy.TpName(),
 		policyID,
-		policy.TpSpec(),
+		spec,
 		eventhandler.GetCustomEventhandler(policy),
 	)
 
@@ -311,11 +312,13 @@ func (h policyHandler) PolicyHandler(
 		return nil, errors.New("tracing policies with multiple sections of kprobes, tracepoints, lsm hooks, uprobes or usdts are currently not supported")
 	}
 
+	// Expand selectors on a copy so a policy can be used again after validation or loading.
+	spec = spec.DeepCopy()
 	if err := expandMacros(spec); err != nil {
 		return nil, fmt.Errorf("failed to expand selectors macros: %w", err)
 	}
 
-	polInfo, err := newPolicyInfo(policy, policyID)
+	polInfo, err := newPolicyInfo(policy, policyID, spec)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse options: %w", err)
 	}
