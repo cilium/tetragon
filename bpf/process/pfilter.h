@@ -1,6 +1,8 @@
 #ifndef __PFILTER_H__
 #define __PFILTER_H__
 
+#include "multi_kprobe.h"
+
 #include "bpf_process_event.h"
 #include "policy_filter.h"
 #include "types/basic.h"
