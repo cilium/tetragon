@@ -309,7 +309,6 @@ var ErrOverrideZeroArgError = errors.New("argError 0 is not supported for Overri
 func validateOverride(
 	f *v1alpha1.KProbeSpec,
 	funcName string,
-	useMulti bool,
 ) error {
 	isSecurityFunc := strings.HasPrefix(funcName, "security_")
 
@@ -327,10 +326,6 @@ func validateOverride(
 
 		if !bpf.HasModifyReturn() {
 			return errors.New("override action not supported on security_ hooks, fmod_ret not available")
-		}
-
-		if useMulti {
-			return fmt.Errorf("can't override '%s' function with kprobe_multi, use --%s option", funcName, option.KeyDisableKprobeMulti)
 		}
 	} else if f.Syscall {
 		if !bpf.HasOverrideHelper() {
@@ -755,7 +750,7 @@ func addKprobe(funcName string, instance InstanceID, f *v1alpha1.KProbeSpec, in 
 	}
 
 	if selectors.HasOverride(f.Selectors) {
-		if err := validateOverride(f, funcName, in.useMulti); err != nil {
+		if err := validateOverride(f, funcName); err != nil {
 			return errFn(fmt.Errorf("override validation failed: %w", err))
 		}
 	}
