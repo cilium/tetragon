@@ -5,6 +5,7 @@
 #define __GENERIC_CALLS_H__
 
 #include "multi_kprobe.h"
+#include "fmodret.h"
 
 #include "bpf_tracing.h"
 #include "pfilter.h"
@@ -891,6 +892,46 @@ do_override_action(__s32 error)
 	__u64 id;
 
 	id = get_current_pid_tgid();
+
+#ifdef SHARED_KPROBE
+	__u32 scope = multi_kprobe_scope();
+	struct fmodret_binding *binding;
+
+	binding = map_lookup_elem(&fmodret_targets, &scope);
+	if (binding) {
+		/* Return on a zero override value in order to avoid modifying a non-zero
+		 * override value that would block the call.
+		 */
+		if (!error)
+			return;
+
+		__u64 target = binding->target;
+		void *tasks = map_lookup_elem(&fmodret_tasks, &target);
+
+		if (tasks) {
+			struct fmodret_action action = {
+				.scope = scope,
+				.error = error,
+				.generation = binding->generation,
+			};
+
+			/* The last successfully queued override (override != 0)
+			 * wins for this call.
+			 */
+			if (!with_errmetrics(map_update_elem, tasks, &id, &action, BPF_ANY))
+				return;
+		}
+
+		/* If the pending map is missing or the update fails, record a deny
+		 * in the overflow bitmap. The fmod_ret handler returns -EPERM if
+		 * the bit is set and no valid queued override is available.
+		 */
+		fmodret_set_overflow(target, id);
+
+		/* This scope uses shared fmod_ret, so skip override_tasks. */
+		return;
+	}
+#endif
 
 	error_p = policy_lookup(&override_tasks, &id);
 	if (error_p) {
