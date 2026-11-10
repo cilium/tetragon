@@ -8700,6 +8700,69 @@ func TestSharedMultiKprobePolicies(t *testing.T) {
 	require.Equal(t, uint64(3), posts(secondInfo))
 }
 
+func sharedFmodretSpec(file string, errno unix.Errno) *v1alpha1.TracingPolicySpec {
+	return &v1alpha1.TracingPolicySpec{
+		KProbes: []v1alpha1.KProbeSpec{{
+			Call: "security_file_open",
+			Args: []v1alpha1.KProbeArg{{Index: 0, Type: "file"}},
+			Selectors: []v1alpha1.KProbeSelector{{
+				MatchArgs: []v1alpha1.ArgSelector{{
+					Index:    0,
+					Operator: "Equal",
+					Values:   []string{file},
+				}},
+				MatchActions: []v1alpha1.ActionSelector{{
+					Action:   "Override",
+					ArgError: -int32(errno),
+				}},
+			}},
+		}},
+	}
+}
+
+func requireOpenError(t *testing.T, file string, want error) {
+	t.Helper()
+
+	fd, err := unix.Open(file, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if fd >= 0 {
+		require.NoError(t, unix.Close(fd))
+	}
+	require.ErrorIs(t, err, want, "opening %s", file)
+}
+
+func TestSharedFmodretPolicies(t *testing.T) {
+	if !bpf.HasModifyReturn() || !kprobeMultiEnabled(false) {
+		t.Skip("requires fmod_ret and kprobe.multi")
+	}
+
+	dir := t.TempDir()
+	firstFile := filepath.Join(dir, "first")
+	secondFile := filepath.Join(dir, "second")
+	for _, file := range []string{firstFile, secondFile} {
+		require.NoError(t, os.WriteFile(file, nil, 0600))
+	}
+
+	first, _ := loadSharedKprobePolicy(t, "shared-fmodret-first", sharedFmodretSpec(firstFile, unix.ENOENT))
+	second, _ := loadSharedKprobePolicy(t, "shared-fmodret-second", sharedFmodretSpec(secondFile, unix.EACCES))
+
+	require.NotNil(t, sharedMultiKprobes.loaded)
+	shared := sharedMultiKprobes.loaded.probes[0]
+	target := shared.fmodret.byFunction["security_file_open"]
+	require.NotNil(t, target)
+	require.Equal(t, 2, target.refs)
+	requireOpenError(t, firstFile, unix.ENOENT)
+	requireOpenError(t, secondFile, unix.EACCES)
+
+	require.NoError(t, first.Unload(true))
+	require.Equal(t, 1, target.refs)
+	requireOpenError(t, firstFile, nil)
+	requireOpenError(t, secondFile, unix.EACCES)
+
+	require.NoError(t, second.Unload(true))
+	require.NotContains(t, shared.fmodret.byFunction, "security_file_open")
+	requireOpenError(t, secondFile, nil)
+}
+
 func loadSharedKprobePolicy(t *testing.T, name string, spec *v1alpha1.TracingPolicySpec) (*sensors.Sensor, *policyInfo) {
 	t.Helper()
 
