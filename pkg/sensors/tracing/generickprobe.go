@@ -528,7 +528,6 @@ func createGenericKprobeSensor(
 	var progs []*program.Program
 	var maps []*program.Map
 	var ids []idtable.EntryID
-	var useMulti bool
 	var celExprs *selectors.CelExprFunctions
 	var kprobes []v1alpha1.KProbeSpec
 	var statuses []*tetragon.HookStatus
@@ -547,20 +546,23 @@ func createGenericKprobeSensor(
 		has.fentryHeapSize = polInfo.specOpts.FentryHeapSize
 	}
 
-	// use multi kprobe only if:
-	// - it's not disabled by spec option
-	// - it's not disabled by command line option
-	// - there's support detected
-	if !polInfo.specOpts.DisableKprobeMulti {
-		useMulti = !option.Config.DisableKprobeMulti && bpf.HasKprobeMulti()
-
-		// arm does not override on top of kprobe.multi
-		if isArm() && (has.enforcer || has.override) {
+	// Multi always attaches to the base runtime shared across policies.
+	useMulti := !fentry && kprobeMultiEnabled(polInfo.specOpts.DisableKprobeMulti)
+	if useMulti && isArm() {
+		// ARM cannot use bpf_override_return with kprobe.multi. Security
+		// hooks use a separate fmod_ret program and can still share kprobes.
+		if has.enforcer {
 			useMulti = false
 		}
-		// there's no multi support yet
-		if fentry {
-			useMulti = false
+		for i, probe := range kprobes {
+			if !selectors.HasOverride(probe.Selectors) {
+				continue
+			}
+			for _, call := range valInfo[i].calls {
+				if !strings.HasPrefix(call, "security_") {
+					useMulti = false
+				}
+			}
 		}
 	}
 
@@ -1440,6 +1442,10 @@ func (k *observerKprobeSensor) LoadProbe(args sensors.LoadProbeArgs) error {
 const defaultMultiKprobeMapEntries = 65536
 
 var cachedMultiKprobeMapCapacity = sync.OnceValues(multiKprobeMapCapacity)
+
+func kprobeMultiEnabled(policyDisabled bool) bool {
+	return !policyDisabled && !option.Config.DisableKprobeMulti && bpf.HasKprobeMulti()
+}
 
 func multiKprobeMapCapacity() (uint32, error) {
 	entries := option.Config.MultiKprobeMapEntries
