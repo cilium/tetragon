@@ -307,7 +307,6 @@ var ErrOverrideZeroArgError = errors.New("argError 0 is not supported for Overri
 func validateOverride(
 	f *v1alpha1.KProbeSpec,
 	funcName string,
-	useMulti bool,
 ) error {
 	isSecurityFunc := strings.HasPrefix(funcName, "security_")
 
@@ -325,10 +324,6 @@ func validateOverride(
 
 		if !bpf.HasModifyReturn() {
 			return errors.New("override action not supported on security_ hooks, fmod_ret not available")
-		}
-
-		if useMulti {
-			return fmt.Errorf("can't override '%s' function with kprobe_multi, use --%s option", funcName, option.KeyDisableKprobeMulti)
 		}
 	} else if f.Syscall {
 		if !bpf.HasOverrideHelper() {
@@ -556,9 +551,24 @@ func createGenericKprobeSensor(
 		has.fentryHeapSize = polInfo.specOpts.FentryHeapSize
 	}
 
+	// Multi always attaches to the base runtime shared across policies.
 	useMulti := !fentry && kprobeMultiEnabled(polInfo.specOpts.DisableKprobeMulti)
-	if useMulti && isArm() && (has.enforcer || has.override) {
-		useMulti = false
+	if useMulti && isArm() {
+		// ARM cannot use bpf_override_return with kprobe.multi. Security
+		// hooks use a separate fmod_ret program and can still share kprobes.
+		if has.enforcer {
+			useMulti = false
+		}
+		for i, probe := range kprobes {
+			if !selectors.HasOverride(probe.Selectors) {
+				continue
+			}
+			for _, call := range valInfo[i].calls {
+				if !strings.HasPrefix(call, "security_") {
+					useMulti = false
+				}
+			}
+		}
 	}
 
 	var loadData *multiKprobeLoadData
@@ -746,7 +756,7 @@ func addKprobe(funcName string, instance InstanceID, f *v1alpha1.KProbeSpec, in 
 	}
 
 	if selectors.HasOverride(f.Selectors) {
-		if err := validateOverride(f, funcName, in.useMulti); err != nil {
+		if err := validateOverride(f, funcName); err != nil {
 			return errFn(fmt.Errorf("override validation failed: %w", err))
 		}
 	}
@@ -1534,6 +1544,7 @@ type sharedMultiKprobe struct {
 	load     *program.Program
 	maps     map[string]*program.Map
 	override *ebpf.Program
+	fmodret  sharedFmodretPrograms
 }
 
 type multiKprobeLoadData struct {
@@ -1699,19 +1710,34 @@ func loadSharedMultiKprobes(bpfDir string) (*sharedMultiKprobeSensor, error) {
 			return nil, fmt.Errorf("opening shared multi-kprobe object %q: %w", load.Name, err)
 		}
 
-		for mapName := range spec.Maps {
+		for mapName, mapSpec := range spec.Maps {
 			registry := multiPolicyMaps[mapName] || isMultiSelectorMap(mapName)
+			handoff := mapName == "fmodret_targets" || mapName == "fmodret_tasks" || mapName == "fmodret_fail"
 			if !registry && mapName != "multi_cel" &&
-				mapName != "kprobe_calls" && mapName != "retkprobe_calls" && mapName != "process_call_heap" {
+				mapName != "kprobe_calls" && mapName != "retkprobe_calls" && mapName != "process_call_heap" && !handoff {
 				continue
 			}
 
 			m := program.MapBuilderProgram(mapName, load)
-			if registry || mapName == "multi_cel" {
+			if registry || mapName == "multi_cel" || handoff {
 				m.SetMaxEntries(int(capacity))
 				if registry {
 					m.SetFlags(bpf.BPF_F_NO_PREALLOC)
 				}
+			}
+			switch mapName {
+			case "fmodret_tasks":
+				m.SetInnerMaxEntries(overrideMapMaxEntries)
+			case "fmodret_fail":
+				if mapSpec.InnerMap == nil {
+					return nil, errors.New("missing fmod_ret overflow map template")
+				}
+				cpus, err := ebpf.PossibleCPU()
+				if err != nil {
+					return nil, fmt.Errorf("sizing fmod_ret overflow map for idle CPUs: %w", err)
+				}
+				// Add one bit per idle CPU after the TID slots in the ELF template.
+				m.SetInnerMaxEntries(int(mapSpec.InnerMap.MaxEntries) + (cpus+63)/64)
 			}
 			shared.maps[mapName] = m
 			loaded.sensor.Maps = append(loaded.sensor.Maps, m)
@@ -1834,6 +1860,7 @@ type multiKprobeResources struct {
 	entries []multiKprobeMapEntry
 	cel     *program.Program
 	celDir  string
+	fmodret []*sharedFmodretProgram
 }
 
 func (r *multiKprobeResources) Unload(unpin bool) error {
@@ -1858,6 +1885,10 @@ func (r *multiKprobeResources) Unload(unpin bool) error {
 	wg.Wait()
 	errs := errors.Join(deleteErrors...)
 	r.entries = nil
+	for _, target := range r.fmodret {
+		errs = errors.Join(errs, r.shared.releaseFmodret(target))
+	}
+	r.fmodret = nil
 	if r.cel != nil {
 		errs = errors.Join(errs, r.cel.Unload(true))
 		r.cel = nil
@@ -2039,8 +2070,19 @@ func attachMultiKprobeSensor(loadData *multiKprobeLoadData, bpfDir string, load 
 		data.Symbols = append(data.Symbols, gk.funcName)
 		data.Cookies = append(data.Cookies, cookie)
 		if gk.hasOverride && !load.RetProbe {
-			data.Overrides = append(data.Overrides, gk.funcName)
-			data.OverrideCookies = append(data.OverrideCookies, cookie)
+			if strings.HasPrefix(gk.funcName, "security_") {
+				target, binding, err := shared.acquireFmodret(bpfDir, gk.funcName, verbose)
+				if err != nil {
+					return fmt.Errorf("loading shared fmod_ret for %s: %w", gk.funcName, err)
+				}
+				resources.fmodret = append(resources.fmodret, target)
+				if err := resources.update(shared.maps["fmodret_targets"].MapHandle, scope, binding); err != nil {
+					return err
+				}
+			} else {
+				data.Overrides = append(data.Overrides, gk.funcName)
+				data.OverrideCookies = append(data.OverrideCookies, cookie)
+			}
 		}
 	}
 	if err := resources.loadCEL(celFunctions, bpfDir, load, verbose); err != nil {

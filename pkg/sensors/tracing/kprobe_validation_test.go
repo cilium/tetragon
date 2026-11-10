@@ -424,7 +424,7 @@ func TestValidateOverrideSecurityZeroArgError(t *testing.T) {
 				t.Skip("fmod_ret or bpf_override_return not available")
 			}
 			spec := &v1alpha1.KProbeSpec{Call: test.funcName, Syscall: test.syscall, Selectors: test.sels}
-			err := validateOverride(spec, test.funcName, false)
+			err := validateOverride(spec, test.funcName)
 			require.ErrorIs(t, err, test.wantErr)
 			if test.wantIndex != "" {
 				require.ErrorContains(t, err, test.wantIndex)
