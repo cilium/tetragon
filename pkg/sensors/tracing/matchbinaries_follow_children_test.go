@@ -141,7 +141,7 @@ func TestMatchBinariesFollowChildrenIDs(t *testing.T) {
 	// Limit this test to kprobe_multi systems, otherwise it'd take too long.
 	// The mbset functionality works the same for kprobe or kprobe_multi,
 	// so no harm done.
-	if !bpf.HasKprobeMulti() || !config.EnableLargeProgs() {
+	if !kprobeMultiEnabled(false) || !config.EnableLargeProgs() {
 		t.Skip("Test requires kprobe multi and large programs")
 	}
 

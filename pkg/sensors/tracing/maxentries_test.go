@@ -220,7 +220,7 @@ spec:
 	})
 
 	t.Run("substring_map_multi", func(t *testing.T) {
-		if !bpf.HasKprobeMulti() || !bpf.HasKfunc("bpf_strnstr") {
+		if !kprobeMultiEnabled(false) || !bpf.HasKfunc("bpf_strnstr") {
 			t.Skip("skipping, kprobe multi or bpf_strnstr kfunc unavailable")
 		}
 
