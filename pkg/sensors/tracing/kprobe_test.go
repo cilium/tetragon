@@ -6513,7 +6513,7 @@ func TestMissedProgStatsKprobeMulti(t *testing.T) {
 	// f915fcb38553 ("bpf: Count stats for kprobe_multi programs")
 	// which was added in v6.7, adding also the kprobe-multi check
 	// just to be sure we have that
-	if !kernels.MinKernelVersion("6.7") || !bpf.HasKprobeMulti() {
+	if !kernels.MinKernelVersion("6.7") || !kprobeMultiEnabled(false) {
 		t.Skip("Test requires kprobe multi and kernel version 6.7")
 	}
 
@@ -8593,7 +8593,7 @@ func TestKprobeAllSelectorsNoRewriteConstants(t *testing.T) {
 }
 
 func TestSharedMultiKprobePolicies(t *testing.T) {
-	if !bpf.HasKprobeMulti() || option.Config.DisableKprobeMulti {
+	if !kprobeMultiEnabled(false) {
 		t.Skip("requires kprobe.multi")
 	}
 
@@ -8703,7 +8703,7 @@ func TestSharedMultiKprobePolicies(t *testing.T) {
 func loadSharedKprobePolicy(t *testing.T, name string, spec *v1alpha1.TracingPolicySpec) (*sensors.Sensor, *policyInfo) {
 	t.Helper()
 
-	if !bpf.HasKprobeMulti() || option.Config.DisableKprobeMulti {
+	if !kprobeMultiEnabled(false) {
 		t.Skip("requires kprobe.multi")
 	}
 

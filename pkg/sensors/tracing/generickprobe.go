@@ -530,7 +530,6 @@ func createGenericKprobeSensor(
 	var progs []*program.Program
 	var maps []*program.Map
 	var ids []idtable.EntryID
-	var useMulti bool
 	var celExprs *selectors.CelExprFunctions
 	var kprobes []v1alpha1.KProbeSpec
 	var statuses []*tetragon.HookStatus
@@ -549,21 +548,9 @@ func createGenericKprobeSensor(
 		has.fentryHeapSize = polInfo.specOpts.FentryHeapSize
 	}
 
-	// use multi kprobe only if:
-	// - it's not disabled by spec option
-	// - it's not disabled by command line option
-	// - there's support detected
-	if !polInfo.specOpts.DisableKprobeMulti {
-		useMulti = !option.Config.DisableKprobeMulti && bpf.HasKprobeMulti()
-
-		// arm does not override on top of kprobe.multi
-		if isArm() && (has.enforcer || has.override) {
-			useMulti = false
-		}
-		// there's no multi support yet
-		if fentry {
-			useMulti = false
-		}
+	useMulti := !fentry && kprobeMultiEnabled(polInfo.specOpts.DisableKprobeMulti)
+	if useMulti && isArm() && (has.enforcer || has.override) {
+		useMulti = false
 	}
 
 	var loadData *multiKprobeLoadData
@@ -1438,6 +1425,12 @@ func (k *observerKprobeSensor) LoadProbe(args sensors.LoadProbeArgs) error {
 const defaultMultiKprobeMapEntries = 65536
 
 var cachedMultiKprobeMapCapacity = sync.OnceValues(multiKprobeMapCapacity)
+
+func kprobeMultiEnabled(policyDisabled bool) bool {
+	// The shared objects use BPF subprograms and tail calls together.
+	return !policyDisabled && !option.Config.DisableKprobeMulti &&
+		bpf.HasKprobeMulti() && bpf.DetectMixBpfAndTailCalls()
+}
 
 func multiKprobeMapCapacity() (uint32, error) {
 	entries := option.Config.MultiKprobeMapEntries

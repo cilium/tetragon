@@ -810,7 +810,7 @@ spec:
 }
 
 func TestKprobeMultiSymbolInstancesFail(t *testing.T) {
-	if !bpf.HasKprobeMulti() {
+	if !kprobeMultiEnabled(false) {
 		t.Skip("Test requires kprobe multi")
 	}
 
