@@ -106,11 +106,15 @@ func getHeapMaps(prefix string, size, userSize int, load ...*program.Program) []
 	return maps
 }
 
-// Takes arg.Resolve as input and return the path in []string
-// Input   : my.super.field[123].my.sub.field
-// Output  : []string{"my", "super", "field", "[123]", "my", "sub", "field"}
+// formatBTFPath parses resolvePath into a token slice for the BTF resolver.
+//
+// Example:
+//
+//	input:  "my.super.field.as(char *)[123].as(uint32 *)[2]"
+//	output: []string{"my", "super", "field", "as(char *)", "[123]", "as(uint32 *)", "[2]"}
 func formatBTFPath(resolvePath string) ([]string, error) {
 	var pathToFind []string
+	var prevWasCast bool
 
 	for i, step := range strings.Split(resolvePath, ".") {
 		if step == "" {
@@ -120,7 +124,14 @@ func formatBTFPath(resolvePath string) ([]string, error) {
 			return nil, fmt.Errorf("invalid resolve path %q: dot before '['", resolvePath)
 		}
 
-		head, rest, err := parseIdent(step)
+		var head, rest string
+		var err error
+		isCast := btf.IsBTFTypeCast(step)
+		if isCast {
+			head, rest, err = parseCast(step)
+		} else {
+			head, rest, err = parseIdent(step)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("invalid resolve path %q: %w", resolvePath, err)
 		}
@@ -128,10 +139,17 @@ func formatBTFPath(resolvePath string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("invalid resolve path %q: %w", resolvePath, err)
 		}
+
+		// An adjacent cast would silently override the preceding cast's
+		// type.
+		if isCast && prevWasCast {
+			return nil, fmt.Errorf("invalid resolve path %q: a cast cannot directly follow another cast", resolvePath)
+		}
 		if head != "" {
 			pathToFind = append(pathToFind, head)
 		}
 		pathToFind = append(pathToFind, indexes...)
+		prevWasCast = isCast && len(indexes) == 0
 	}
 
 	return pathToFind, nil
@@ -175,6 +193,30 @@ func parseIdent(s string) (ident, rest string, err error) {
 	return ident, rest, nil
 }
 
+// parseCast parses the as(type) operation at the start of s, e.g.
+// "as(char *)[16]" -> ("as(char *)", "[16]").
+func parseCast(s string) (cast, rest string, err error) {
+	body, ok := strings.CutPrefix(s, "as(")
+	if !ok {
+		return "", "", fmt.Errorf("invalid cast %q: expected as(type)", s)
+	}
+
+	// Type expressions never contain parentheses, so the first ')' closes
+	// the cast.
+	typeExpr, rest, found := strings.Cut(body, ")")
+	if !found {
+		return "", "", fmt.Errorf("unclosed cast: %q", s)
+	}
+	if strings.ContainsAny(typeExpr, "()") {
+		return "", "", fmt.Errorf("invalid cast type: %q", typeExpr)
+	}
+	typeExpr = strings.TrimSpace(typeExpr)
+	if typeExpr == "" {
+		return "", "", errors.New("empty cast type")
+	}
+	return "as(" + typeExpr + ")", rest, nil
+}
+
 func hasCurrentTaskSource(arg *v1alpha1.KProbeArg) bool {
 	return arg.Source == "current_task"
 }
@@ -189,7 +231,7 @@ func resolveBTFType(arg *v1alpha1.KProbeArg, ty ebtf.Type) (*ebtf.Type, [api.Max
 	if err != nil {
 		return nil, btfArg, err
 	}
-	if len(path) > api.MaxBTFArgDepth {
+	if btf.PathDepth(path) > api.MaxBTFArgDepth {
 		return nil, btfArg, fmt.Errorf("unable to resolve %q. The maximum depth allowed is %d", arg.Resolve, api.MaxBTFArgDepth)
 	}
 
