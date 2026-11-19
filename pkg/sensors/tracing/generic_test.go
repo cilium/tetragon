@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	api "github.com/cilium/tetragon/pkg/api/tracingapi"
+	"github.com/cilium/tetragon/pkg/btf"
 	gt "github.com/cilium/tetragon/pkg/generictypes"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 	"github.com/cilium/tetragon/pkg/tracingpolicy"
@@ -120,6 +121,84 @@ var formatBTFPathTestCases = []struct {
 		want:    []string{},
 		wantErr: true,
 	},
+	{
+		name:    "cast at start",
+		input:   "as(char **).field",
+		want:    []string{"as(char **)", "field"},
+		wantErr: false,
+	},
+	{
+		name:    "cast at end",
+		input:   "field.as(uint64)",
+		want:    []string{"field", "as(uint64)"},
+		wantErr: false,
+	},
+	{
+		name:    "cast followed by index",
+		input:   "field.as(char *)[16]",
+		want:    []string{"field", "as(char *)", "[16]"},
+		wantErr: false,
+	},
+	{
+		name:    "multiple casts",
+		input:   "field.as(char *)[8].as(uint64 *)[2]",
+		want:    []string{"field", "as(char *)", "[8]", "as(uint64 *)", "[2]"},
+		wantErr: false,
+	},
+	{
+		name:    "empty cast",
+		input:   "as()",
+		want:    []string{},
+		wantErr: true,
+	},
+	{
+		name:    "unclosed cast",
+		input:   "as(char *",
+		want:    []string{},
+		wantErr: true,
+	},
+	{
+		name:    "identifier after cast",
+		input:   "as(char *)field",
+		want:    []string{},
+		wantErr: true,
+	},
+	{
+		name:    "junk after cast",
+		input:   "field.as(char *)junk",
+		want:    []string{},
+		wantErr: true,
+	},
+	{
+		name:    "unbalanced cast parenthesis",
+		input:   "field.as(char *))",
+		want:    []string{},
+		wantErr: true,
+	},
+	{
+		name:    "parenthesis in cast type",
+		input:   "field.as(int (*)(void))",
+		want:    []string{},
+		wantErr: true,
+	},
+	{
+		name:    "cast without as",
+		input:   "field.(char *)",
+		want:    []string{},
+		wantErr: true,
+	},
+	{
+		name:    "consecutive casts at end",
+		input:   "field.as(char *).as(int32 *)",
+		want:    []string{},
+		wantErr: true,
+	},
+	{
+		name:    "consecutive casts at start",
+		input:   "as(char *).as(int32 *).field",
+		want:    []string{},
+		wantErr: true,
+	},
 }
 
 func TestFormatBTFPath(t *testing.T) {
@@ -146,6 +225,12 @@ func FuzzFormatBTFPath(f *testing.F) {
 			t.Errorf("%q, %v", ret, err)
 		}
 	})
+}
+
+func TestBTFPathDepthDoesNotCountCasts(t *testing.T) {
+	path, err := formatBTFPath("field.as(char *)[8].as(uint64 *)[2]")
+	require.NoError(t, err)
+	assert.Equal(t, 3, btf.PathDepth(path))
 }
 
 // This test attempt to test the Resolve flag in tracing policies.
