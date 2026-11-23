@@ -41,7 +41,7 @@ Depending on your setup, changes listed here might require a manual intervention
 * The agent now rejects policies with selectors that were accepted before but
   had no effect:
   * `Override` in `matchReturnActions` on kprobes and fentries. Use `Override`
-    in `matchActions` instead.
+    in `matchActions` instead, on a hook without `return: true`.
   * `matchReturnArgs` and `matchReturnActions` on LSM hooks, tracepoints and
     USDTs. Remove them, or use a kprobe or uprobe with `return: true`.
   * `Override` with `argError: 0`, or without `argError`, on `security_*`
@@ -49,6 +49,13 @@ Depending on your setup, changes listed here might require a manual intervention
   * Enforcement actions (`Override`, `Signal`, `Sigkill`, `Set`,
     `NotifyEnforcer`) on fentries added through `selectorsMacros`. Use a
     kprobe instead.
+* Hooks with `return: true` can no longer have `matchActions`, and the agent
+  fails to load a policy that has them. These actions run when the function
+  is called, before the return value is known. Move them to
+  `matchReturnActions` (`rateLimit` now works there too), or remove
+  `return: true` and `returnArg` if they don't need the return value. Kprobe
+  `Override` only works in `matchActions`, so hooks that use it need
+  `return: true` removed.
 
 ### Events (protobuf API)
 
