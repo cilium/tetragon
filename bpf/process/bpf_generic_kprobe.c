@@ -58,6 +58,13 @@ struct {
 #define MAIN	 "kprobe.multi/generic_kprobe"
 #define OVERRIDE "kprobe.multi/generic_kprobe_override"
 #define COMMON	 "kprobe.multi"
+
+struct {
+	__uint(type, BPF_MAP_TYPE_PROG_ARRAY);
+	__uint(max_entries, 1024);
+	__type(key, __u32);
+	__type(value, __u32);
+} multi_cel SEC(".maps");
 #else
 #define MAIN	 "kprobe/generic_kprobe"
 #define OVERRIDE "kprobe/generic_kprobe_override"
