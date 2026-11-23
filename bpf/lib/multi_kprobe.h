@@ -53,7 +53,8 @@
  * returns the inner map, and the caller uses its original key to look up a filter
  * value.
  */
-#ifdef SHARED_KPROBE
+#if defined(__MULTI_KPROBE) && (defined(GENERIC_KPROBE) || defined(GENERIC_KRETPROBE))
+#define SHARED_KPROBE
 
 FUNC_INLINE __u32 multi_kprobe_scope(void);
 
