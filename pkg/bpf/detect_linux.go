@@ -95,6 +95,10 @@ func HasKtimeGetBootNs() bool {
 	return ktimeGetBootNs.detected
 }
 
+func HasTaskStorageHelper() bool {
+	return features.HaveProgramHelper(ebpf.Kprobe, asm.FnTaskStorageGet) == nil
+}
+
 // detectFentry checks if the kernel supports BPF fentry programs.
 // On amd64, the program type check is sufficient (trampolines landed with it in 5.5).
 // On other archs (e.g. arm64), trampolines came later than the program type, so we
@@ -858,4 +862,5 @@ var FeatureProbes = []FeatureProbe{
 	{SubStringKfuncProbe, HasSubStringKfunc},
 	{CopyFromUserStr, HasCopyFromUserStr},
 	{KtimeGetBootNsProbe, HasKtimeGetBootNs},
+	{TaskStorageGet, HasTaskStorageHelper},
 }
