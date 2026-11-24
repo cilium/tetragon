@@ -28,4 +28,5 @@ const (
 	SubStringKfuncProbe                    = "substring_kfunc"
 	CopyFromUserStr                        = "copy_from_user_str"
 	KtimeGetBootNsProbe                    = "ktime_get_boot_ns"
+	TaskStorageGet                         = "task_storage_get"
 )
