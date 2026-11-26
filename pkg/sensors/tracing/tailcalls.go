@@ -34,6 +34,8 @@ const (
 	tailCallKprobe tailCallProg = iota
 	tailCallUprobe
 	tailCallFentry
+	tailCallTracepoint
+	tailCallRawTracepoint
 )
 
 // tailCallChain describes the tail call chain of the BPF objects being loaded.
@@ -72,7 +74,9 @@ func newTailCallChain(prog tailCallProg) tailCallChain {
 	single := bpf.HasIterNum() && (prog == tailCallFentry || config.EnableV511Progs())
 
 	switch prog {
-	case tailCallFentry:
+	case tailCallTracepoint:
+		return tailCallChain{singleFilter: single, process2: small, args2: small, send: true}
+	case tailCallFentry, tailCallRawTracepoint:
 		return tailCallChain{singleFilter: single, setup: true, args2: small, pathOffload: pathOffload, send: true}
 	default:
 		return tailCallChain{singleFilter: single, setup: true, process2: small, args2: small, pathOffload: pathOffload, send: true}
