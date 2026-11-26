@@ -32,6 +32,7 @@ type tailCallProg int
 
 const (
 	tailCallKprobe tailCallProg = iota
+	tailCallUprobe
 	tailCallFentry
 )
 
