@@ -36,6 +36,7 @@ const (
 	tailCallFentry
 	tailCallTracepoint
 	tailCallRawTracepoint
+	tailCallLsm
 )
 
 // tailCallChain describes the tail call chain of the BPF objects being loaded.
@@ -76,6 +77,9 @@ func newTailCallChain(prog tailCallProg) tailCallChain {
 	switch prog {
 	case tailCallTracepoint:
 		return tailCallChain{singleFilter: single, process2: small, args2: small, send: true}
+	case tailCallLsm:
+		// LSM objects are always large
+		return tailCallChain{singleFilter: single, setup: true, pathOffload: pathOffload}
 	case tailCallFentry, tailCallRawTracepoint:
 		return tailCallChain{singleFilter: single, setup: true, args2: small, pathOffload: pathOffload, send: true}
 	default:
