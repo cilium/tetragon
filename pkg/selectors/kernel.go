@@ -1133,6 +1133,28 @@ func dataIndexType(arg *v1alpha1.ArgSelector, data []v1alpha1.KProbeArg) (uint32
 	return arg.Index, uint32(gt.GenericTypeFromString(ty)), nil
 }
 
+// ArgFilterTypes returns the types that the matchArgs and matchData filters of
+// a selector are written to the BPF selector with. CEL expressions and filters
+// that do not resolve to an argument are skipped.
+func ArgFilterTypes(sel *v1alpha1.KProbeSelector, args, data []v1alpha1.KProbeArg) []int {
+	var types []int
+	for i := range sel.MatchArgs {
+		arg := &sel.MatchArgs[i]
+		if op, err := SelectorOp(arg.Operator); err != nil || op == SelectorOpCelExpr {
+			continue
+		}
+		if _, ty, err := argIndexType(arg, args); err == nil {
+			types = append(types, int(int32(ty)))
+		}
+	}
+	for i := range sel.MatchData {
+		if _, ty, err := dataIndexType(&sel.MatchData[i], data); err == nil {
+			types = append(types, int(int32(ty)))
+		}
+	}
+	return types
+}
+
 func ParseMatchArg(k *KernelSelectorState, arg *v1alpha1.ArgSelector, sig []v1alpha1.KProbeArg) error {
 	if op, err := SelectorOp(arg.Operator); err != nil {
 		return fmt.Errorf("ParseMatchArg: %w", err)
