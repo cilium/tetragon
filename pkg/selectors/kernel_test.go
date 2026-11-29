@@ -1971,3 +1971,19 @@ func TestParseMatchBinaryEmptyValues(t *testing.T) {
 	err = ParseMatchBinary(ks, &v1alpha1.BinarySelector{Operator: "In", Values: []string{""}}, 0, matchBinaries)
 	require.ErrorContains(t, err, "values must not contain empty strings")
 }
+
+func TestHasMatchBinaries(t *testing.T) {
+	binaries := []v1alpha1.BinarySelector{{Operator: "NotIn", Values: []string{"/usr/bin/dash"}}}
+	macros := map[string]v1alpha1.KProbeSelector{
+		"binaries": {MatchBinaries: binaries},
+		"args":     {MatchArgs: []v1alpha1.ArgSelector{{Index: 0, Operator: "Equal", Values: []string{"x"}}}},
+	}
+
+	assert.False(t, HasMatchBinaries(nil, macros))
+	assert.False(t, HasMatchBinaries([]v1alpha1.KProbeSelector{{MatchArgs: macros["args"].MatchArgs}}, macros))
+	assert.True(t, HasMatchBinaries([]v1alpha1.KProbeSelector{{}, {MatchBinaries: binaries}}, macros))
+	assert.True(t, HasMatchBinaries([]v1alpha1.KProbeSelector{{MatchParentBinaries: binaries}}, macros))
+	assert.True(t, HasMatchBinaries([]v1alpha1.KProbeSelector{{Macros: []string{"binaries"}}}, macros))
+	assert.False(t, HasMatchBinaries([]v1alpha1.KProbeSelector{{Macros: []string{"args"}}}, macros))
+	assert.False(t, HasMatchBinaries([]v1alpha1.KProbeSelector{{Macros: []string{"undefined"}}}, macros))
+}

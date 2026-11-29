@@ -526,6 +526,15 @@ func hasMapsSetup(spec *v1alpha1.TracingPolicySpec, kprobes []v1alpha1.KProbeSpe
 	return has
 }
 
+func hasMatchBinaries(kprobes []v1alpha1.KProbeSpec, macros map[string]v1alpha1.KProbeSelector) bool {
+	for i := range kprobes {
+		if selectors.HasMatchBinaries(kprobes[i].Selectors, macros) {
+			return true
+		}
+	}
+	return false
+}
+
 func isArm() bool {
 	return runtime.GOARCH == "arm64"
 }
@@ -584,6 +593,12 @@ func createGenericKprobeSensor(
 		}
 		// there's no multi support yet
 		if fentry {
+			useMulti = false
+		}
+		// matchBinaries options and paths are keyed by selector index only,
+		// so kprobes sharing one kprobe_multi program would overwrite each
+		// other's matchBinaries at the same selector index
+		if len(kprobes) > 1 && hasMatchBinaries(kprobes, spec.SelectorsMacros) {
 			useMulti = false
 		}
 	}

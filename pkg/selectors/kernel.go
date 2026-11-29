@@ -2448,6 +2448,25 @@ func HasSelector(spec *v1alpha1.KProbeSpec) bool {
 	return len(spec.Selectors) != 0
 }
 
+// HasMatchBinaries reports whether a selector, or a macro it uses, has
+// matchBinaries or matchParentBinaries.
+func HasMatchBinaries(selectors []v1alpha1.KProbeSelector, macros map[string]v1alpha1.KProbeSelector) bool {
+	has := func(s *v1alpha1.KProbeSelector) bool {
+		return len(s.MatchBinaries) != 0 || len(s.MatchParentBinaries) != 0
+	}
+	for i := range selectors {
+		if has(&selectors[i]) {
+			return true
+		}
+		for _, name := range selectors[i].Macros {
+			if macro, ok := macros[name]; ok && has(&macro) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // parseCapabilitiesMask create a capabilities mask
 func parseCapabilitiesMask(s string) (uint64, error) {
 	mask, err := strconv.ParseUint(s, 0, 64)
