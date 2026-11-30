@@ -1621,6 +1621,7 @@ func createMultiUprobeSensor(polInfo *policyInfo, sensorPath string, multiIDs []
 	var maps []*program.Map
 	var substringMapEntries int
 	var regsMapEntries int
+	var entryStates, retStates []*selectors.KernelSelectorState
 
 	data := &genericStackTraceData{}
 
@@ -1629,10 +1630,12 @@ func createMultiUprobeSensor(polInfo *policyInfo, sensorPath string, multiIDs []
 		if err != nil {
 			return nil, nil, err
 		}
+		entryStates = append(entryStates, gu.loadArgs.selectors.entry)
 		selector := gu.loadArgs.selectors.entry
 		if gu.loadArgs.retprobe {
 			multiRetIDs = append(multiRetIDs, id)
 			selector = gu.loadArgs.selectors.retrn
+			retStates = append(retStates, gu.loadArgs.selectors.retrn)
 		}
 		has.userStackTrace = has.userStackTrace || gu.data != nil
 		gu.data = data
@@ -1672,7 +1675,8 @@ func createMultiUprobeSensor(polInfo *policyInfo, sensorPath string, multiIDs []
 
 	maps = append(maps, getHeapMaps("uprobe_", option.Config.UprobeHeapSize, has.uprobeHeapSize, load)...)
 	maps = append(maps, configMap, tailCalls, filterMap, retProbe)
-	maps = append(maps, createSelectorMaps(load, getUprobeProgramSelector(load, nil), substringMapEntries)...)
+	mbEntries := matchBinariesMaxEntries(entryStates...)
+	maps = append(maps, createSelectorMaps(load, getUprobeProgramSelector(load, nil), substringMapEntries, mbEntries)...)
 
 	ratelimitMap := program.MapBuilderSensor("ratelimit_map", load)
 	if has.rateLimit {
@@ -1746,7 +1750,7 @@ func createMultiUprobeSensor(polInfo *policyInfo, sensorPath string, multiIDs []
 
 		retFilterMap := program.MapBuilderProgram("filter_map", loadret)
 		maps = append(maps, retFilterMap)
-		maps = append(maps, createSelectorMaps(loadret, getUprobeProgramSelector(loadret, nil), substringMapEntries)...)
+		maps = append(maps, createSelectorMaps(loadret, getUprobeProgramSelector(loadret, nil), substringMapEntries, matchBinariesMaxEntries(retStates...))...)
 
 		retTailCalls := program.MapBuilderProgram("retuprobe_calls", loadret)
 		maps = append(maps, retTailCalls)
@@ -1803,13 +1807,12 @@ func createUprobeSensorFromEntry(polInfo *policyInfo, uprobeEntry *genericUprobe
 	tailCalls := program.MapBuilderProgram("uprobe_calls", load)
 	filterMap := program.MapBuilderProgram("filter_map", load)
 	retProbe := program.MapBuilderSensor("retprobe_map", load)
-	selMatchBinariesMap := program.MapBuilderProgram("tg_mb_sel_opts", load)
 	workloadsMap := program.MapBuilderProgram("workloads_map", load)
 
-	maps = append(maps, configMap, tailCalls, filterMap, selMatchBinariesMap, retProbe, workloadsMap)
+	maps = append(maps, configMap, tailCalls, filterMap, retProbe, workloadsMap)
 	maps = append(maps, getHeapMaps("uprobe_", option.Config.UprobeHeapSize, has.uprobeHeapSize, load)...)
 	state := getUprobeProgramSelector(load, uprobeEntry)
-	maps = append(maps, createSelectorMaps(load, state, len(state.SubStrings()))...)
+	maps = append(maps, createSelectorMaps(load, state, len(state.SubStrings()), matchBinariesMaxEntries(state))...)
 
 	ratelimitMap := program.MapBuilderSensor("ratelimit_map", load)
 	if has.rateLimit {
@@ -1891,7 +1894,7 @@ func createUprobeSensorFromEntry(polInfo *policyInfo, uprobeEntry *genericUprobe
 		// (spec.Return unset), see initUprobeSelectors. There are no return
 		// selectors then, so don't pin unused selector maps.
 		if retState := getUprobeProgramSelector(loadret, uprobeEntry); retState != nil {
-			maps = append(maps, createSelectorMaps(loadret, retState, len(retState.SubStrings()))...)
+			maps = append(maps, createSelectorMaps(loadret, retState, len(retState.SubStrings()), matchBinariesMaxEntries(retState))...)
 		}
 		maps = append(maps, getHeapMaps("uprobe_", option.Config.UprobeHeapSize, has.uprobeHeapSize, loadret)...)
 
