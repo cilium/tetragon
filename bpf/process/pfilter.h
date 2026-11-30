@@ -638,13 +638,13 @@ match_cmd_args(__u8 *f, __u32 selidx, struct args *cached_args)
 #endif /* __LARGE_BPF_PROG */
 
 FUNC_INLINE int
-selector_process_filter_1(__u32 *f, __u32 index, struct execve_map_value *enter)
+selector_process_filter_1(__u32 *f, __u32 index, struct execve_map_value *enter, __u32 probe_id)
 {
 	/* Do workload filter first for selector index */
 	if (HAS_MATCH_WORKLOADS && !match_workloads(index))
 		return PFILTER_REJECT;
 
-	if (HAS_MATCH_BINARIES && !match_binaries(index, enter, &enter->bin))
+	if (HAS_MATCH_BINARIES && !match_binaries(probe_selector_id(probe_id, index), enter, &enter->bin))
 		return PFILTER_REJECT;
 
 #ifdef __LARGE_BPF_PROG
@@ -652,8 +652,8 @@ selector_process_filter_1(__u32 *f, __u32 index, struct execve_map_value *enter)
 		struct binary *parent_bin = map_lookup_elem(&tg_parents_bin, &enter->key.pid);
 
 		if (parent_bin)
-			/* matchParentBinaries key is in range [MAX_SELECTORS; MAX_SELECTORS * 2) */
-			if (!match_binaries(index + MAX_SELECTORS, enter, parent_bin))
+			/* matchParentBinaries selector index is in range [MAX_SELECTORS; MAX_SELECTORS * 2) */
+			if (!match_binaries(probe_selector_id(probe_id, index + MAX_SELECTORS), enter, parent_bin))
 				return PFILTER_REJECT;
 	}
 
@@ -892,7 +892,7 @@ selector_process_filter(void *ctx, __u32 *f, __u32 index, struct execve_map_valu
 			struct msg_generic_kprobe *msg, int stage)
 {
 	if (stage == GENERIC_FILTER_STAGE_1)
-		return selector_process_filter_1(f, index, enter);
+		return selector_process_filter_1(f, index, enter, msg->func_id);
 	return selector_process_filter_2(ctx, f, index, enter, msg);
 }
 

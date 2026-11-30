@@ -45,7 +45,7 @@ struct uprobe_regs {
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
 	__uint(max_entries, 1);
-	__type(key, __u32); // sym_id, based upon UprobeID and selector idx (see UprobeRegsMapID())
+	__type(key, __u32); // sym_id, based upon probeID and selector idx (see ProbeSelectorID())
 	__type(value, struct uprobe_regs);
 } regs_map SEC(".maps");
 
