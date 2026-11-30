@@ -276,7 +276,16 @@ func createMultiUsdtSensor(
 	filterMap.SetMaxEntries(len(multiIDs))
 	configMap.SetMaxEntries(len(multiIDs))
 
-	maps = append(maps, createSelectorMaps(load, nil, substringMapEntries)...)
+	entryStates := make([]*selectors.KernelSelectorState, 0, len(multiIDs))
+	for _, id := range multiIDs {
+		entry, err := genericUsdtTableGet(id)
+		if err != nil {
+			return nil, nil, err
+		}
+		entryStates = append(entryStates, entry.selectors)
+	}
+	mbEntries := matchBinariesMaxEntries(entryStates...)
+	maps = append(maps, createSelectorMaps(load, nil, substringMapEntries, mbEntries)...)
 
 	ratelimitMap := program.MapBuilderSensor("ratelimit_map", load)
 	if has.rateLimit {
@@ -352,11 +361,10 @@ func createUsdtSensorFromEntry(polInfo *policyInfo, usdtEntry *genericUsdt,
 	tailCalls := program.MapBuilderProgram("usdt_calls", load)
 	filterMap := program.MapBuilderProgram("filter_map", load)
 
-	selMatchBinariesMap := program.MapBuilderProgram("tg_mb_sel_opts", load)
-	maps = append(maps, configMap, tailCalls, filterMap, selMatchBinariesMap)
+	maps = append(maps, configMap, tailCalls, filterMap)
 	maps = append(maps, getHeapMaps("uprobe_", option.Config.UprobeHeapSize, has.uprobeHeapSize, load)...)
 
-	maps = append(maps, createSelectorMaps(load, usdtEntry.selectors, len(usdtEntry.selectors.SubStrings()))...)
+	maps = append(maps, createSelectorMaps(load, usdtEntry.selectors, len(usdtEntry.selectors.SubStrings()), matchBinariesMaxEntries(usdtEntry.selectors))...)
 
 	ratelimitMap := program.MapBuilderSensor("ratelimit_map", load)
 	if has.rateLimit {

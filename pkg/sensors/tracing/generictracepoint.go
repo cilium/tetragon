@@ -652,7 +652,7 @@ func createGenericTracepointSensor(
 		workloadsMap := program.MapBuilderProgram("workloads_map", prog0)
 		maps = append(maps, workloadsMap)
 
-		maps = append(maps, createSelectorMaps(prog0, tp.selectors, len(tp.selectors.SubStrings()))...)
+		maps = append(maps, createSelectorMaps(prog0, tp.selectors, len(tp.selectors.SubStrings()), matchBinariesMaxEntries(tp.selectors))...)
 
 		ratelimitMap := program.MapBuilderProgram("ratelimit_map", prog0)
 		if selectors.HasRateLimit(tp.Spec.Selectors) {
@@ -667,9 +667,6 @@ func createGenericTracepointSensor(
 		if option.Config.EnableCgTrackerID {
 			maps = append(maps, program.MapUser(cgtracker.MapName, prog0))
 		}
-
-		selMatchBinariesMap := program.MapBuilderProgram("tg_mb_sel_opts", prog0)
-		maps = append(maps, selMatchBinariesMap)
 
 		maps = append(maps, polInfo.policyConfMap(prog0), polInfo.selectorStatsMap(prog0))
 		if len(polInfo.stateIDs) != 0 {
