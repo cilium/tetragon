@@ -24,3 +24,7 @@ func checkStructAlignments() error {
 
 func setNetNSDir() {
 }
+
+func cachedBTFFile() string {
+	return ""
+}
