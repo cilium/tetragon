@@ -134,7 +134,7 @@ func saveInitInfo() error {
 	info := bugtool.InitInfo{
 		ExportFname: absPath(option.Config.ExportFilename),
 		LibDir:      absPath(option.Config.HubbleLib),
-		BTFFname:    absPath(option.Config.BTF),
+		BTFFname:    absPath(cachedBTFFile()),
 		MetricsAddr: option.Config.MetricsServer,
 		ServerAddr:  addr,
 		GopsAddr:    option.Config.GopsAddr,
