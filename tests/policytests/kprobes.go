@@ -726,3 +726,72 @@ spec:
 		},
 	}
 }).RegisterAtInit()
+
+// In multi-kprobe mode all the hooks of a policy share the match binaries maps, and every
+// hook used to index them with its own selector index (0 here). As a result, the matchBinaries
+// of one hook overrode the ones of the other, so that both hooks matched the same binary.
+//
+// Each hook matches a different binary, and the scenario expects one event per hook, coming
+// from that hook's binary. Whichever way the override happens, one of the hooks ends up
+// matching the other hook's binary, so its expected event is missing and the checker fails.
+var _ = policytest.NewBuilder("kprobe-multi-match-binaries").
+	WithLabels("kprobes").
+	WithSkip(func(si *policytest.SkipInfo) string {
+		if si.ParamValues["AttachMode"] == "multi" && !si.AgentInfo.Probes[bpf.KprobeMultiProbe] {
+			return "test requires kprobe multi"
+		}
+		return ""
+	}).
+	WithPolicyTemplate(`
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "kprobe-multi-match-binaries"
+spec:
+  kprobes:
+  - call: "sys_lseek"
+    syscall: true
+    args:
+    - index: 2
+      type: "int"
+    selectors:
+    - matchBinaries:
+      - operator: In
+        values:
+        - {{ testBinary "test-helper" }}
+      matchArgs:
+      - index: 2
+        operator: Equal
+        values:
+        - "4444"
+  - call: "sys_getcpu"
+    syscall: true
+    selectors:
+    - matchBinaries:
+      - operator: In
+        values:
+        - {{ testBinary "getcpu" }}
+`).AddScenario(func(c *policytest.Conf) *policytest.Scenario {
+	helper := c.TestBinary("test-helper")
+	getcpu := c.TestBinary("getcpu")
+	lseekChecker := ec.NewProcessKprobeChecker("").
+		WithFunctionName(sm.Suffix("sys_lseek")).
+		WithProcess(ec.NewProcessChecker().WithBinary(sm.Full(helper)))
+	getcpuChecker := ec.NewProcessKprobeChecker("").
+		WithFunctionName(sm.Suffix("sys_getcpu")).
+		WithProcess(ec.NewProcessChecker().WithBinary(sm.Full(getcpu)))
+	postCnt := uint64(2)
+	return &policytest.Scenario{
+		Name: "matchBinaries of different kprobes do not override each other",
+		Trigger: policytest.NewMultiCmdTrigger([]policytest.CmdTrigger{
+			// matches only the sys_lseek selector (test-helper)
+			*policytest.NewCmdTrigger(helper, "lseek", "-1", "0", "4444"),
+			// matches only the sys_getcpu selector (getcpu)
+			*policytest.NewCmdTrigger(getcpu),
+		}).ExpectExitCodes([]int{0, 0}),
+		EventChecker: ec.NewUnorderedEventChecker(lseekChecker, getcpuChecker),
+		ActCountChecker: policytest.ActionCounts{
+			Post: &postCnt,
+		},
+	}
+}).RegisterAtInit()
