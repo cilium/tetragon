@@ -145,6 +145,10 @@ func TestKprobeLseek(t *testing.T) {
 	policytest.AllPolicyTests.DoObserverTest(t, "kprobe-lseek", nil)
 }
 
+func TestKprobeMultiMatchBinaries(t *testing.T) {
+	policytest.AllPolicyTests.DoObserverTest(t, "kprobe-multi-match-binaries", nil)
+}
+
 func TestKprobeBTFTypeModuleAFAlgBind(t *testing.T) {
 	policytest.AllPolicyTests.DoObserverTest(t, "kprobe-btf-type-module-af-alg-bind", nil)
 }
