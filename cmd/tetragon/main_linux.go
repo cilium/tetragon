@@ -65,3 +65,7 @@ func setNetNSDir() {
 		defaults.NetnsDir = viper.GetString(option.KeyNetnsDir)
 	}
 }
+
+func cachedBTFFile() string {
+	return btf.GetCachedBTFFile()
+}

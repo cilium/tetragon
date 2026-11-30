@@ -31,3 +31,7 @@ func setNetNSDir() {
 func resolveUnixSocketPath(_ string) (string, bool) {
 	return "", false
 }
+
+func cachedBTFFile() string {
+	return ""
+}
