@@ -389,12 +389,16 @@ func createUsdtSensorFromEntry(polInfo *policyInfo, usdtEntry *genericUsdt,
 }
 
 func addUsdt(spec *v1alpha1.UsdtSpec, in *addUsdtIn, ids []idtable.EntryID, has *usdtHas) (retIDs []idtable.EntryID, retErr error) {
-	var state *selectors.KernelSelectorState
-
 	defer func() {
 		if retErr != nil {
-			if cleanupErr := selectors.CleanupKernelSelectorState(state); cleanupErr != nil {
-				retErr = errors.Join(retErr, cleanupErr)
+			for _, id := range ids {
+				entry, err := genericUsdtTableGet(id)
+				if err != nil {
+					continue
+				}
+				if cleanupErr := selectors.CleanupKernelSelectorState(entry.selectors); cleanupErr != nil {
+					retErr = errors.Join(retErr, cleanupErr)
+				}
 			}
 		}
 	}()
@@ -428,19 +432,6 @@ func addUsdt(spec *v1alpha1.UsdtSpec, in *addUsdtIn, ids []idtable.EntryID, has 
 
 	if selectors.HasEnforcerAction(spec.Selectors) {
 		return ids, fmt.Errorf("failed to configure usdt '%s/%s', enforcer actions are not supported", spec.Provider, spec.Name)
-	}
-
-	// Parse Filters into kernel filter logic
-	state, err = selectors.InitKernelSelectorState(&selectors.KernelSelectorArgs{
-		Selectors:  spec.Selectors,
-		Args:       spec.Args,
-		Data:       []v1alpha1.KProbeArg{},
-		BinaryPath: spec.Path,
-		Maps:       in.selMaps,
-		StateIDs:   in.stateIDs,
-	})
-	if err != nil {
-		return nil, err
 	}
 
 	var found bool
@@ -563,13 +554,27 @@ func addUsdt(spec *v1alpha1.UsdtSpec, in *addUsdtIn, ids []idtable.EntryID, has 
 			argPrinters: argPrinters,
 			tags:        tagsField,
 			message:     msgField,
-			selectors:   state,
 		}
 
 		usdtTable.AddEntry(usdtEntry)
 
 		id := usdtEntry.tableId
 		config.FuncId = uint32(id.ID)
+
+		// Parse Filters into kernel filter logic
+		usdtEntry.selectors, err = selectors.InitKernelSelectorState(&selectors.KernelSelectorArgs{
+			Selectors:  spec.Selectors,
+			Args:       spec.Args,
+			Data:       []v1alpha1.KProbeArg{},
+			BinaryPath: spec.Path,
+			Maps:       in.selMaps,
+			StateIDs:   in.stateIDs,
+			ProbeID:    id.ID,
+		})
+		if err != nil {
+			usdtTable.RemoveEntry(id)
+			return nil, err
+		}
 
 		ids = append(ids, id)
 	}
