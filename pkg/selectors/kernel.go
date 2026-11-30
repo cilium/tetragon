@@ -1504,7 +1504,7 @@ func ParseMatchAction(k *KernelSelectorState, action *v1alpha1.ActionSelector, a
 			if err != nil {
 				return err
 			}
-			WriteSelectorUint32(&k.data, k.UprobeRegsMapID(selIdx))
+			WriteSelectorUint32(&k.data, k.ProbeSelectorID(selIdx))
 		} else {
 			WriteSelectorInt32(&k.data, action.ArgError)
 		}
@@ -1563,7 +1563,7 @@ func ParseMatchAction(k *KernelSelectorState, action *v1alpha1.ActionSelector, a
 			if err != nil {
 				return err
 			}
-			WriteSelectorUint32(&k.data, k.UprobeRegsMapID(selIdx))
+			WriteSelectorUint32(&k.data, k.ProbeSelectorID(selIdx))
 			// value is discarded since we use `regs_map` to pass the assignments.
 			WriteSelectorUint32(&k.data, 0)
 		} else {
@@ -2026,7 +2026,7 @@ type KernelSelectorArgs struct {
 	ListReader     ValueReader
 	Maps           *KernelSelectorMaps
 	IsUprobe       bool
-	UprobeID       int
+	ProbeID        int
 	// For Override argNew{Symbol,Addr,Offset} this will hold
 	// the instruction pointer delta of each selector, keyed by
 	// selector index, that will be stored by ParseMatchAction().
@@ -2106,7 +2106,7 @@ func createKernelSelectorState(
 	listReader ValueReader,
 	maps *KernelSelectorMaps,
 	isUprobe bool,
-	uprobeID int,
+	probeID int,
 	overrideActionIPDeltas map[int]int64,
 	celExprs *CelExprFunctions,
 	parseSelector func(k *KernelSelectorState, selectors *v1alpha1.KProbeSelector, selIdx int) error,
@@ -2114,7 +2114,7 @@ func createKernelSelectorState(
 	if len(selectors) > MaxSelectors {
 		return nil, fmt.Errorf("no more than %d selectors supported (%d provided)", MaxSelectors, len(selectors))
 	}
-	state := NewKernelSelectorState(listReader, maps, isUprobe, uprobeID, overrideActionIPDeltas, celExprs)
+	state := NewKernelSelectorState(listReader, maps, isUprobe, probeID, overrideActionIPDeltas, celExprs)
 
 	WriteSelectorUint32(&state.data, uint32(len(selectors)))
 	soff := make([]uint32, len(selectors))
@@ -2190,7 +2190,7 @@ func InitKernelSelectorState(args *KernelSelectorArgs) (*KernelSelectorState, er
 		return nil
 	}
 
-	return createKernelSelectorState(args.Selectors, args.ListReader, args.Maps, args.IsUprobe, args.UprobeID, args.OverrideActionIPDeltas, args.CelExprs, parse)
+	return createKernelSelectorState(args.Selectors, args.ListReader, args.Maps, args.IsUprobe, args.ProbeID, args.OverrideActionIPDeltas, args.CelExprs, parse)
 }
 
 func InitKernelReturnSelectorState(selectors []v1alpha1.KProbeSelector, returnArg *v1alpha1.KProbeArg,
