@@ -219,7 +219,24 @@ func populateSubStringMap(m *ebpf.Map, k *selectors.KernelSelectorState) error {
 	return nil
 }
 
-func createSelectorMaps(load *program.Program, state *selectors.KernelSelectorState, substringMapEntries int) []*program.Map {
+// matchBinariesMaxEntries returns the max entries of the tg_mb_sel_opts and tg_mb_paths maps
+// of a program, given the selector states of all the probes it serves. The maps can be shared by
+// multiple probes (e.g., multi kprobes), each one using its own keys (see
+// KernelSelectorState.ProbeSelectorID()), so they need to fit the entries of all of them.
+func matchBinariesMaxEntries(states ...*selectors.KernelSelectorState) int {
+	entries := 0
+	for _, state := range states {
+		if state != nil {
+			entries += len(state.MatchBinaries())
+		}
+	}
+	// BPF maps cannot have 0 max entries
+	return max(entries, 1)
+}
+
+// createSelectorMaps creates the selector maps. mbEntries is the max entries of the
+// tg_mb_sel_opts and tg_mb_paths maps (see matchBinariesMaxEntries()).
+func createSelectorMaps(load *program.Program, state *selectors.KernelSelectorState, substringMapEntries int, mbEntries int) []*program.Map {
 	var maps []*program.Map
 	if substringMapEntries > 0 {
 		substringMap := program.MapBuilderProgram("substring_map", load)
@@ -296,7 +313,12 @@ func createSelectorMaps(load *program.Program, state *selectors.KernelSelectorSt
 		maxEntries := state.MatchBinariesPathsMaxEntries()
 		matchBinariesPaths.SetInnerMaxEntries(maxEntries)
 	}
+	matchBinariesPaths.SetMaxEntries(mbEntries)
 	maps = append(maps, matchBinariesPaths)
+
+	selMatchBinariesMap := program.MapBuilderProgram("tg_mb_sel_opts", load)
+	selMatchBinariesMap.SetMaxEntries(mbEntries)
+	maps = append(maps, selMatchBinariesMap)
 
 	return maps
 }

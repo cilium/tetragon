@@ -621,7 +621,7 @@ func createLsmSensorFromEntry(polInfo *policyInfo, lsmEntry *genericLsm,
 	workloadsMap := program.MapBuilderProgram("workloads_map", load)
 	maps = append(maps, workloadsMap)
 
-	maps = append(maps, createSelectorMaps(load, lsmEntry.selectors, len(lsmEntry.selectors.SubStrings()))...)
+	maps = append(maps, createSelectorMaps(load, lsmEntry.selectors, len(lsmEntry.selectors.SubStrings()), matchBinariesMaxEntries(lsmEntry.selectors))...)
 
 	ratelimitMap := program.MapBuilderProgram("ratelimit_map", load)
 	if lsmEntry.hasRateLimit {
@@ -630,9 +630,6 @@ func createLsmSensorFromEntry(polInfo *policyInfo, lsmEntry *genericLsm,
 	maps = append(maps, ratelimitMap)
 
 	maps = append(maps, getHeapMaps("lsm_", option.Config.LsmHeapSize, polInfo.specOpts.LsmHeapSize, load, loadOutput)...)
-
-	selMatchBinariesMap := program.MapBuilderProgram("tg_mb_sel_opts", load)
-	maps = append(maps, selMatchBinariesMap)
 
 	// The core program stores the override error and the output program
 	// consumes it, so both use one map. It holds one entry per task with a
