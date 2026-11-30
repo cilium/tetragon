@@ -404,6 +404,9 @@ func addLsm(f *v1alpha1.LsmHookSpec, instance InstanceID, in *addLsmIn) (id idta
 		}
 	}
 
+	genericLsmTable.AddEntry(&lsmEntry)
+	eventConfig.FuncId = uint32(lsmEntry.tableId.ID)
+
 	// Parse Filters into kernel filter logic
 	lsmEntry.selectors, err = selectors.InitKernelSelectorState(&selectors.KernelSelectorArgs{
 		Selectors: f.Selectors,
@@ -411,13 +414,12 @@ func addLsm(f *v1alpha1.LsmHookSpec, instance InstanceID, in *addLsmIn) (id idta
 		Data:      []v1alpha1.KProbeArg{},
 		Maps:      in.selMaps,
 		StateIDs:  in.stateIDs,
+		ProbeID:   lsmEntry.tableId.ID,
 	})
 	if err != nil {
+		genericLsmTable.RemoveEntry(lsmEntry.tableId)
 		return errFn(err)
 	}
-
-	genericLsmTable.AddEntry(&lsmEntry)
-	eventConfig.FuncId = uint32(lsmEntry.tableId.ID)
 
 	logger.GetLogger().Info("Added lsm Hook", "hook", lsmEntry.hook)
 
