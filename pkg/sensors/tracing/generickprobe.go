@@ -172,6 +172,7 @@ func createMultiKprobeSensor(polInfo *policyInfo, multiIDs []idtable.EntryID, ha
 	var progs []*program.Program
 	var maps []*program.Map
 	var substringMapEntries int
+	var entryStates, retStates []*selectors.KernelSelectorState
 
 	data := &genericStackTraceData{}
 
@@ -180,8 +181,10 @@ func createMultiKprobeSensor(polInfo *policyInfo, multiIDs []idtable.EntryID, ha
 		if err != nil {
 			return nil, nil, err
 		}
+		entryStates = append(entryStates, gk.loadArgs.selectors.entry)
 		if gk.loadArgs.retprobe {
 			multiRetIDs = append(multiRetIDs, id)
+			retStates = append(retStates, gk.loadArgs.selectors.retrn)
 		}
 		gk.data = data
 
@@ -211,10 +214,8 @@ func createMultiKprobeSensor(polInfo *policyInfo, multiIDs []idtable.EntryID, ha
 	maps = append(maps, filterMap)
 
 	if has.selector {
-		maps = append(maps, createSelectorMaps(load, nil, substringMapEntries)...)
-
-		selMatchBinariesMap := program.MapBuilderProgram("tg_mb_sel_opts", load)
-		maps = append(maps, selMatchBinariesMap)
+		mbEntries := matchBinariesMaxEntries(entryStates...)
+		maps = append(maps, createSelectorMaps(load, nil, substringMapEntries, mbEntries)...)
 	}
 
 	if len(multiRetIDs) != 0 {
@@ -293,7 +294,7 @@ func createMultiKprobeSensor(polInfo *policyInfo, multiIDs []idtable.EntryID, ha
 		maps = append(maps, retFilterMap)
 
 		if has.selector {
-			maps = append(maps, createSelectorMaps(loadret, nil, substringMapEntries)...)
+			maps = append(maps, createSelectorMaps(loadret, nil, substringMapEntries, matchBinariesMaxEntries(retStates...))...)
 		}
 
 		callHeap := program.MapBuilderSensor("process_call_heap", loadret)
@@ -1061,10 +1062,7 @@ func createKprobeSensorFromEntry(polInfo *policyInfo, kprobeEntry *genericKprobe
 
 	if has.selector {
 		state := getProgramSelector(load, kprobeEntry)
-		maps = append(maps, createSelectorMaps(load, state, len(state.SubStrings()))...)
-
-		selMatchBinariesMap := program.MapBuilderProgram("tg_mb_sel_opts", load)
-		maps = append(maps, selMatchBinariesMap)
+		maps = append(maps, createSelectorMaps(load, state, len(state.SubStrings()), matchBinariesMaxEntries(state))...)
 	}
 
 	if kprobeEntry.loadArgs.retprobe {
@@ -1173,7 +1171,7 @@ func createKprobeSensorFromEntry(polInfo *policyInfo, kprobeEntry *genericKprobe
 		maps = append(maps, filterMap)
 
 		if state := getProgramSelector(loadret, kprobeEntry); state != nil {
-			maps = append(maps, createSelectorMaps(loadret, state, len(state.SubStrings()))...)
+			maps = append(maps, createSelectorMaps(loadret, state, len(state.SubStrings()), matchBinariesMaxEntries(state))...)
 		}
 
 		// add maps with non-default paths (pins) to the retprobe

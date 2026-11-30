@@ -2100,7 +2100,8 @@ struct match_binaries_sel_opts {
 // - matchParentBinaries, selector index [MAX_SELECTORS, MAX_SELECTORS * 2)
 // Keys are built from the probe ID and the selector index (see probe_selector_id()),
 // so that probes sharing these maps (i.e. multi kprobes) do not override each other.
-#define MB_MAX_ENTRIES (MAX_SELECTORS * 2)
+// The maps are resized by the agent to fit the entries of all the probes using them
+// (see matchBinariesMaxEntries() in pkg/sensors/tracing/selectors.go).
 
 // Must match KernelSelectorState.ProbeSelectorID() in pkg/selectors/selectors.go
 FUNC_INLINE __u32 probe_selector_id(__u32 probe_id, __u32 sel_idx)
@@ -2110,14 +2111,14 @@ FUNC_INLINE __u32 probe_selector_id(__u32 probe_id, __u32 sel_idx)
 
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
-	__uint(max_entries, MB_MAX_ENTRIES);
+	__uint(max_entries, 1); // will be resized by agent
 	__type(key, __u32); // based upon probeID and selector idx (see probe_selector_id())
 	__type(value, struct match_binaries_sel_opts);
 } tg_mb_sel_opts SEC(".maps");
 
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH_OF_MAPS);
-	__uint(max_entries, MB_MAX_ENTRIES);
+	__uint(max_entries, 1); // will be resized by agent
 	__type(key, __u32); // based upon probeID and selector idx (see probe_selector_id())
 	__array(
 		values, struct {
