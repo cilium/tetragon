@@ -201,10 +201,10 @@ func handleGenericLsm(r *tetragonapi.BPFReader) ([]observer.Event, error) {
 }
 
 func isValidLsmSelectors(selectors []v1alpha1.KProbeSelector) error {
+	if err := validateNoReturnSelectors(selectors, "lsm hooks"); err != nil {
+		return err
+	}
 	for _, s := range selectors {
-		if len(s.MatchReturnArgs) > 0 {
-			return errors.New("MatchReturnArgs selector is not supported")
-		}
 		if len(s.MatchActions) > 0 {
 			for _, a := range s.MatchActions {
 				switch strings.ToLower(a.Action) {
