@@ -63,19 +63,28 @@ func validateReturnArgsActions(selectorSpecs []v1alpha1.KProbeSelector) error {
 	return nil
 }
 
+// firstReturnSelector returns the index and field name of the first selector
+// using matchReturnArgs or matchReturnActions, or -1 if none does.
+func firstReturnSelector(selectorSpecs []v1alpha1.KProbeSelector) (int, string) {
+	for i := range selectorSpecs {
+		if len(selectorSpecs[i].MatchReturnArgs) > 0 {
+			return i, "matchReturnArgs"
+		}
+		if len(selectorSpecs[i].MatchReturnActions) > 0 {
+			return i, "matchReturnActions"
+		}
+	}
+	return -1, ""
+}
+
 // validateReturnSelectors rejects matchReturnArgs and matchReturnActions on a
 // hook without a return probe, where they would never be evaluated.
 func validateReturnSelectors(selectorSpecs []v1alpha1.KProbeSelector, hasReturn bool) error {
 	if hasReturn {
 		return nil
 	}
-	for i := range selectorSpecs {
-		if len(selectorSpecs[i].MatchReturnArgs) > 0 {
-			return fmt.Errorf("selectors[%d]: matchReturnArgs requires return: true", i)
-		}
-		if len(selectorSpecs[i].MatchReturnActions) > 0 {
-			return fmt.Errorf("selectors[%d]: matchReturnActions requires return: true", i)
-		}
+	if i, field := firstReturnSelector(selectorSpecs); i >= 0 {
+		return fmt.Errorf("selectors[%d]: %s requires return: true", i, field)
 	}
 	return nil
 }
