@@ -316,6 +316,69 @@ spec:
 	require.ErrorContains(t, err, "selectors[0]: matchReturnArgs requires return: true")
 }
 
+func TestValidateKprobeReturnOverride(t *testing.T) {
+	override := []v1alpha1.ActionSelector{{Action: "Post"}, {Action: "Override", ArgError: -1}}
+	tests := []struct {
+		name          string
+		selectorSpecs []v1alpha1.KProbeSelector
+		macros        map[string]v1alpha1.KProbeSelector
+		wantErr       error
+		wantIndex     string
+	}{
+		{
+			name:          "Override in matchReturnActions",
+			selectorSpecs: []v1alpha1.KProbeSelector{{}, {MatchReturnActions: override}},
+			wantErr:       ErrReturnOverride,
+			wantIndex:     "selectors[1].matchReturnActions[1]",
+		},
+		{
+			name:          "Override in matchReturnActions added by macro",
+			selectorSpecs: []v1alpha1.KProbeSelector{{Macros: []string{"override"}}},
+			macros:        map[string]v1alpha1.KProbeSelector{"override": {MatchReturnActions: override}},
+			wantErr:       ErrReturnOverride,
+		},
+		{
+			name:          "Override in matchActions",
+			selectorSpecs: []v1alpha1.KProbeSelector{{MatchActions: override, MatchReturnActions: []v1alpha1.ActionSelector{{Action: "Post"}}}},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			require.NoError(t, appendMacrosSelectors(test.selectorSpecs, test.macros))
+			err := validateKprobeReturnOverride(test.selectorSpecs)
+			require.ErrorIs(t, err, test.wantErr)
+			if test.wantIndex != "" {
+				require.ErrorContains(t, err, test.wantIndex)
+			}
+		})
+	}
+}
+
+func TestKprobeValidationReturnOverride(t *testing.T) {
+	crd := `
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "return-override"
+spec:
+  kprobes:
+  - call: "sys_getcpu"
+    syscall: true
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchReturnActions:
+      - action: Override
+        argError: -1
+`
+
+	err := checkCrd(t, crd)
+	require.ErrorIs(t, err, ErrReturnOverride)
+}
+
 func TestKprobeValidationListWrongSyscallName(t *testing.T) {
 	// messed up syscall name in the list
 	crd := `
