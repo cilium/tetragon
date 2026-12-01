@@ -123,3 +123,30 @@ spec:
 	err := checkCrd(t, crd)
 	require.Error(t, err)
 }
+
+func TestTracepointValidationReturnActions(t *testing.T) {
+	crd := `
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "tp-return-actions"
+spec:
+  tracepoints:
+  - subsystem: "raw_syscalls"
+    event: "sys_enter"
+    args:
+    - index: 4
+      type: "syscall64"
+    selectors:
+    - matchArgs:
+      - index: 4
+        operator: Equal
+        values: ["0"]
+    - matchReturnActions:
+      - action: Post
+`
+
+	err := checkCrd(t, crd)
+	require.ErrorIs(t, err, ErrNoReturnProbe)
+	require.ErrorContains(t, err, "selectors[1]")
+}
