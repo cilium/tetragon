@@ -80,6 +80,24 @@ func validateReturnSelectors(selectorSpecs []v1alpha1.KProbeSelector, hasReturn 
 	return nil
 }
 
+// ErrReturnOverride is returned for an Override in matchReturnActions of a
+// kprobe or fentry.
+var ErrReturnOverride = errors.New("action Override is not supported in matchReturnActions for kprobes and fentries, use matchActions instead")
+
+// validateKprobeReturnOverride rejects Override in matchReturnActions for
+// kprobes and fentries. The return probe (kretprobe or fexit) runs after the
+// function has already returned, so it can't override the function.
+func validateKprobeReturnOverride(selectorSpecs []v1alpha1.KProbeSelector) error {
+	for i := range selectorSpecs {
+		for j, action := range selectorSpecs[i].MatchReturnActions {
+			if selectors.ActionTypeFromString(action.Action) == selectors.ActionTypeOverride {
+				return fmt.Errorf("selectors[%d].matchReturnActions[%d]: %w", i, j, ErrReturnOverride)
+			}
+		}
+	}
+	return nil
+}
+
 func selectorsMaploads(load *program.Program, ks *selectors.KernelSelectorState, index uint32) []*program.MapLoad {
 	rewriteSelectorConstants(load, ks.Usage())
 	selBuff := ks.CopyToFixedBuffer()
