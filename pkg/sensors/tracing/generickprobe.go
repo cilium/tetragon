@@ -335,6 +335,10 @@ type kpValidateInfo struct {
 	ignoredCount int
 }
 
+// ErrOverrideZeroArgError is returned for an Override with argError 0 on a
+// security_ hook.
+var ErrOverrideZeroArgError = errors.New("argError 0 is not supported for Override on security_ hooks")
+
 func validateOverride(
 	f *v1alpha1.KProbeSpec,
 	funcName string,
@@ -344,6 +348,16 @@ func validateOverride(
 
 	if isSecurityFunc {
 		// LSM functions
+		// fmod_ret only skips the function when the program returns non-zero,
+		// so an argError of 0 would let the function run as if not overridden.
+		for i, selector := range f.Selectors {
+			for j, action := range selector.MatchActions {
+				if selectors.ActionTypeFromString(action.Action) == selectors.ActionTypeOverride && action.ArgError == 0 {
+					return fmt.Errorf("selectors[%d].matchActions[%d]: %w, fmod_ret treats a 0 return value as \"call the function\" so '%s' would run as if not overridden", i, j, ErrOverrideZeroArgError, funcName)
+				}
+			}
+		}
+
 		if !bpf.HasModifyReturn() {
 			return errors.New("override action not supported on security_ hooks, fmod_ret not available")
 		}
