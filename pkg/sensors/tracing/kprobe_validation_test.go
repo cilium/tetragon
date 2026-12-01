@@ -379,6 +379,59 @@ spec:
 	require.ErrorIs(t, err, ErrReturnOverride)
 }
 
+func TestValidateOverrideSecurityZeroArgError(t *testing.T) {
+	override := func(argError int32) []v1alpha1.ActionSelector {
+		return []v1alpha1.ActionSelector{{Action: "Post"}, {Action: "Override", ArgError: argError}}
+	}
+	tests := []struct {
+		name      string
+		funcName  string
+		syscall   bool
+		sels      []v1alpha1.KProbeSelector
+		wantErr   error
+		wantIndex string
+	}{
+		{
+			name:      "security_ hook with argError 0",
+			funcName:  "security_file_open",
+			sels:      []v1alpha1.KProbeSelector{{}, {MatchActions: override(0)}},
+			wantErr:   ErrOverrideZeroArgError,
+			wantIndex: "selectors[1].matchActions[1]",
+		},
+		{
+			name:     "security_ hook with argError unset",
+			funcName: "security_file_open",
+			sels:     []v1alpha1.KProbeSelector{{MatchActions: []v1alpha1.ActionSelector{{Action: "Override"}}}},
+			wantErr:  ErrOverrideZeroArgError,
+		},
+		{
+			name:     "security_ hook with non-zero argError",
+			funcName: "security_file_open",
+			sels:     []v1alpha1.KProbeSelector{{MatchActions: override(-1)}},
+		},
+		{
+			name:     "syscall with argError 0",
+			funcName: "sys_getcpu",
+			syscall:  true,
+			sels:     []v1alpha1.KProbeSelector{{MatchActions: override(0)}},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if test.wantErr == nil && (!bpf.HasModifyReturn() || !bpf.HasOverrideHelper()) {
+				t.Skip("fmod_ret or bpf_override_return not available")
+			}
+			spec := &v1alpha1.KProbeSpec{Call: test.funcName, Syscall: test.syscall, Selectors: test.sels}
+			err := validateOverride(spec, test.funcName, false)
+			require.ErrorIs(t, err, test.wantErr)
+			if test.wantIndex != "" {
+				require.ErrorContains(t, err, test.wantIndex)
+			}
+		})
+	}
+}
+
 func TestKprobeValidationListWrongSyscallName(t *testing.T) {
 	// messed up syscall name in the list
 	crd := `
