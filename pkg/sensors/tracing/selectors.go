@@ -89,6 +89,20 @@ func validateReturnSelectors(selectorSpecs []v1alpha1.KProbeSelector, hasReturn 
 	return nil
 }
 
+// ErrNoReturnProbe is returned for matchReturnArgs or matchReturnActions on a
+// hook type that never has a return probe.
+var ErrNoReturnProbe = errors.New("hook type has no return probe")
+
+// validateNoReturnSelectors rejects matchReturnArgs and matchReturnActions on
+// hook types that never have a return probe, where they would be silently
+// ignored.
+func validateNoReturnSelectors(selectorSpecs []v1alpha1.KProbeSelector, hookType string) error {
+	if i, field := firstReturnSelector(selectorSpecs); i >= 0 {
+		return fmt.Errorf("selectors[%d]: %s is not supported for %s: %w", i, field, hookType, ErrNoReturnProbe)
+	}
+	return nil
+}
+
 // ErrReturnOverride is returned for an Override in matchReturnActions of a
 // kprobe or fentry.
 var ErrReturnOverride = errors.New("action Override is not supported in matchReturnActions for kprobes and fentries, use matchActions instead")
