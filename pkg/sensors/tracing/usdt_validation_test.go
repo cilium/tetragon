@@ -163,3 +163,22 @@ spec:
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "enforcer actions are not supported")
 }
+
+func TestUsdtValidationReturnActions(t *testing.T) {
+	usdt := testutils.RepoRootPath("contrib/tester-progs/usdt-override")
+	err := checkCrd(t, `
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "usdt-return-actions"
+spec:
+  usdts:
+  - path: "`+usdt+`"
+    provider: "tetragon"
+    name: "test_1B"
+    selectors:
+    - matchReturnActions:
+      - action: Post
+`)
+	require.ErrorIs(t, err, ErrNoReturnProbe)
+}
