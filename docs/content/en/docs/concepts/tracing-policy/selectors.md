@@ -1227,6 +1227,8 @@ with `ALLOW_ERROR_INJECTION()` in the kernel source, and can be identified by
 reading the file `/sys/kernel/debug/error_injection/list`.
 
 Starting from kernel version `5.7` overriding `security_` hooks is also possible.
+They are overridden with `fmod_ret`, which treats a `0` return value as "call
+the function", so `argError` must be non-zero for `security_` hooks.
 {{< /note >}}
 
 {{< caution >}}
