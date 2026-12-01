@@ -14,6 +14,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/cilium/tetragon/pkg/bpf"
+	"github.com/cilium/tetragon/pkg/btf"
+	"github.com/cilium/tetragon/pkg/bugtool"
 )
 
 func checkCapSysAdmin() (bool, error) {
@@ -39,10 +41,21 @@ func New() *cobra.Command {
 			}
 		},
 		Run: func(cmd *cobra.Command, _ []string) {
+			initBTFFromAgent(cmd)
 			cmd.Println(strings.ReplaceAll(bpf.LogFeatures(), ", ", "\n"))
 		},
 	}
 
 	cmd.AddCommand(NewConfigCmd())
 	return &cmd
+}
+
+func initBTFFromAgent(cmd *cobra.Command) {
+	info, err := bugtool.LoadInitInfo()
+	if err != nil {
+		return
+	}
+	if err := btf.InitCachedBTF(info.LibDir, info.BTFFname); err != nil {
+		cmd.PrintErrln("warning: could not use agent BTF file:", err)
+	}
 }
