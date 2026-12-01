@@ -2476,7 +2476,9 @@ matches. They are defined under `matchReturnActions` and currently support all
 the [Actions filter](#actions-filter) `action` types.
 
 `matchReturnArgs` and `matchReturnActions` require `return: true`. A policy that
-uses them on a hook without a return probe fails to load.
+uses them on a hook without a return probe fails to load. They are only
+supported on kprobes, fentries, and uprobes; LSM hooks, tracepoints, and USDTs
+reject them.
 
 When a hook has a return probe, each selector's filters are checked at two
 points: its entry filters (such as `matchArgs` or `matchBinaries`) when the
