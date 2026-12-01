@@ -183,6 +183,9 @@ func createGenericUsdtSensor(
 		if err = validateSubStringSelectorFeatures(usdt.Selectors); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
+		if err = validateNoReturnSelectors(usdt.Selectors, "usdts"); err != nil {
+			return nil, fmt.Errorf("validate selectors: %w", err)
+		}
 
 		in.selectorStatsBase = selectorStatsBase
 		selectorStatsBase += uint32(len(usdt.Selectors))
