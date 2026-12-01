@@ -2448,6 +2448,10 @@ function is called, and its `matchReturnArgs` when the function returns.
   whose entry filters and `matchReturnArgs` all match. A selector whose entry
   filters did not match is never used on return.
 
+A kprobe or fentry `Override` in `matchReturnActions` is rejected: the return
+probe runs after the function has already returned, so it can't be overridden.
+Use `Override` in `matchActions` instead.
+
 An uprobe `Override` in `matchReturnActions` replaces the return value with
 `argError` after the return filters match. It preserves the caller's instruction
 pointer and stack, and requires kernel support for uprobe register changes.
