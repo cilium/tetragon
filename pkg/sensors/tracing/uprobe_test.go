@@ -76,6 +76,16 @@ func TestUprobeMultipleSymbolsNoMulti(t *testing.T) {
 	})
 }
 
+func TestUprobeMultipleSymbolsMatchBinaries(t *testing.T) {
+	policytest.AllPolicyTests.DoObserverTest(t, "uprobe-multiple-symbols-match-binaries", nil)
+}
+
+func TestUprobeMultipleSymbolsMatchBinariesNoMulti(t *testing.T) {
+	policytest.AllPolicyTests.DoObserverTest(t, "uprobe-multiple-symbols-match-binaries", map[string]any{
+		"DisableUprobeMulti": true,
+	})
+}
+
 func TestUprobePostfixSharedMap(t *testing.T) {
 	policytest.AllPolicyTests.DoObserverTest(t, "uprobe-postfix-shared-map", nil)
 }
