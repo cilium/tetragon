@@ -231,7 +231,7 @@ func TestLookupContainerIdCRIONestedCgroup(t *testing.T) {
 
 	d, i := LookupContainerId(p, false, false)
 	assert.Equal(t, hexID[:31], d, "LookupContainerId failed for CRI-O nested cgroup")
-	assert.Greater(t, i, 0)
+	assert.Positive(t, i)
 
 	// The procfs scan entry point must resolve the same layout as well.
 	d, _ = procsFindDockerId(p)
