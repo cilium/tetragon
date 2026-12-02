@@ -15,6 +15,13 @@ Depending on your setup, changes listed here might require a manual intervention
   upgrading. If they are set in a configuration file, a configuration directory
   (such as the `tetragon-config` ConfigMap), or a `TETRAGON_` environment
   variable, they are ignored.
+* Policy files from `--tracing-policy` and `--tracing-policy-dir` now load
+  every policy separated by `---` lines. Before, Tetragon loaded the first
+  one and ignored the rest. Check such files before upgrading: the extra
+  policies now load, including enforcement ones, and an invalid one, a
+  non-policy object or a duplicate name stops Tetragon from starting. As with
+  `kubectl`, YAML directives (`%YAML`) and content after `---` on the same
+  line are not supported.
 
 ### Helm Values
 

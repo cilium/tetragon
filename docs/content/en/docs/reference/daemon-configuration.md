@@ -142,4 +142,6 @@ Tetragon daemon automatically loads [Tracing policies](/docs/concepts/tracing-po
 
 The `--tracing-policy-dir` controlling setting can be used to change the default directory from where [Tracing policies](/docs/concepts/tracing-policy) are loaded.
 
-The `--tracing-policy` controlling setting can be used to specify the path of one tracing policy to load.
+The `--tracing-policy` controlling setting can be used to specify the path of one tracing policy file to load.
+
+A policy file can hold more than one policy, separated by `---` lines. If any policy in a file is invalid, Tetragon fails to start.
