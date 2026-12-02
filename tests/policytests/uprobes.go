@@ -553,6 +553,72 @@ spec:
 	}
 }).RegisterAtInit()
 
+// One uprobes entry with multiple symbols and a matchBinaries selector. When the
+// symbols share a multi uprobe program, they also share a single selector state,
+// but bpf used each symbol's own func_id to build the match binaries maps key.
+// Only the first symbol then found the matchBinaries filter, while the others
+// saw no filter at all and matched every binary.
+//
+// uprobe-test-2 is a copy of uprobe-test-1 that is not in matchBinaries, so it
+// must not generate any event; uprobe-test-1 must generate one event per symbol.
+var _ = policytest.NewBuilder("uprobe-multiple-symbols-match-binaries").WithLabels("uprobes").
+	WithSkip(func(si *policytest.SkipInfo) string {
+		if si.ParamValues["DisableUprobeMulti"] != true && !si.AgentInfo.Probes[bpf.UprobeMultiProbe] {
+			return "need uprobe multi support"
+		}
+		return ""
+	}).WithParameter(policytest.Parameter{
+	Name:    "DisableUprobeMulti",
+	Default: false,
+	Values:  []any{false, true},
+	Help:    "value of the disable-uprobe-multi policy option",
+}).WithPolicyTemplate(`
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "uprobe-multiple-symbols-match-binaries"
+spec:
+  options:
+  - name: "disable-uprobe-multi"
+    value: "{{ .DisableUprobeMulti }}"
+  uprobes:
+  - path: {{ testBinary "libuprobe.so" }}
+    symbols:
+    - "uprobe_test_lib"
+    - "uprobe_test_lib_arg1"
+    selectors:
+    - matchBinaries:
+      - operator: In
+        values:
+        - {{ testBinary "uprobe-test-1" }}
+`).AddScenario(func(c *policytest.Conf) *policytest.Scenario {
+	matchBin := c.TestBinary("uprobe-test-1")
+	otherBin := c.TestBinary("uprobe-test-2")
+	var checkers []ec.EventChecker
+	for _, sym := range []string{"uprobe_test_lib", "uprobe_test_lib_arg1"} {
+		checkers = append(checkers, ec.NewProcessUprobeChecker(sym).
+			WithProcess(ec.NewProcessChecker().
+				WithBinary(sm.Full(matchBin))).
+			WithSymbol(sm.Full(sym)))
+	}
+
+	// one event per symbol, from uprobe-test-1 only
+	postCnt := uint64(2)
+	return &policytest.Scenario{
+		Name: "check matchBinaries applies to all symbols",
+		Trigger: policytest.NewMultiCmdTrigger([]policytest.CmdTrigger{
+			// not in matchBinaries: must not generate events
+			*policytest.NewCmdTrigger(otherBin),
+			// in matchBinaries: must generate one event per symbol
+			*policytest.NewCmdTrigger(matchBin),
+		}).ExpectExitCodes([]int{0, 0}),
+		EventChecker: ec.NewUnorderedEventChecker(checkers...),
+		ActCountChecker: policytest.ActionCounts{
+			Post: &postCnt,
+		},
+	}
+}).RegisterAtInit()
+
 var _ = policytest.NewBuilder("uprobe-override-new-symbol").WithLabels("uprobes").WithPolicyTemplate(`
 apiVersion: cilium.io/v1alpha1
 kind: TracingPolicy
