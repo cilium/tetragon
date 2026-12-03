@@ -11,10 +11,13 @@ import (
 
 	"github.com/cilium/tetragon/pkg/idtable"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
-	"github.com/cilium/tetragon/pkg/selectors"
 	"github.com/cilium/tetragon/pkg/sensors"
 	"github.com/cilium/tetragon/pkg/sensors/program"
 )
+
+// ErrFentryEnforcement is returned for enforcement actions on fentries, which
+// are not implemented yet.
+var ErrFentryEnforcement = errors.New("enforcement actions (Override, Signal, Sigkill, Set, NotifyEnforcer) are not implemented for fentries yet, use kprobes instead")
 
 type observerFentrySensor struct {
 	name string
@@ -33,13 +36,6 @@ func createGenericFentrySensor(
 	polInfo *policyInfo,
 	valInfo []*kpValidateInfo,
 ) (*sensors.Sensor, error) {
-	// TODO support enforcement ;-)
-	for _, fentry := range spec.Fentries {
-		if selectors.HasEnforcementAction(fentry.Selectors) {
-			return nil, errors.New("enforcement is not supported for fentry yet")
-		}
-	}
-
 	return createGenericKprobeSensor(spec, name, polInfo, valInfo, fentry)
 }
 
