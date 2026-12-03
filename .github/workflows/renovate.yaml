@@ -73,4 +73,4 @@ jobs:
           token: '${{ steps.get_token.outputs.app_token }}'
           mount-docker-socket: true
           # renovate: datasource=docker depName=ghcr.io/renovatebot/renovate
-          renovate-version: 45.12.1
+          renovate-version: 45.13.1
