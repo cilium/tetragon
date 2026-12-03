@@ -29,7 +29,7 @@ HUGO_VERSION = "0.169.0"
 # "https://tetragon.netlify.app/"), includes noindex, nofollow. Only the
 # deployment on GitHub pages should build with the production environment and
 # enable robots.txt.
-[[header]]
+[[headers]]
 for = "/"
 [headers.values]
 X-Robots-Tag = "noindex, nofollow"
