@@ -6,12 +6,24 @@
 package tracing
 
 import (
+	"context"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	ec "github.com/cilium/tetragon/api/v1/tetragon/codegen/eventchecker"
+	"github.com/cilium/tetragon/pkg/arch"
+	"github.com/cilium/tetragon/pkg/config"
 	gt "github.com/cilium/tetragon/pkg/generictypes"
+	"github.com/cilium/tetragon/pkg/jsonchecker"
+	sm "github.com/cilium/tetragon/pkg/matchers/stringmatcher"
+	"github.com/cilium/tetragon/pkg/observer/observertesthelper"
+	tus "github.com/cilium/tetragon/pkg/testutils/sensors"
 )
 
 var (
@@ -81,4 +93,87 @@ func TestTailCallChainCheck(t *testing.T) {
 	// Exceeding the limit at the minimum is rejected without enforcement too.
 	fdCharBufs := []int{gt.GenericFdType, gt.GenericCharBuffer, gt.GenericCharBuffer, gt.GenericCharBuffer, gt.GenericCharBuffer}
 	require.ErrorContains(t, smallKprobeChain.check("hook", fdCharBufs, allArgs2, false), "can need 35 BPF tail calls")
+}
+
+// tailCallLimitPolicy returns a sys_write policy with 5 args and 5 selectors
+// that filter on a char_buf arg. With return: true, every event scans all 5
+// selectors. On small objects, the chain takes 2 tail calls per selector for
+// the process filters, SETUP, 2 per char_buf arg, 2 per selector for the
+// argument filters, then ACTIONS and SEND. With 5 char_buf args, this is the
+// example from https://github.com/cilium/tetragon/issues/6092 and takes 33
+// tail calls. With an fd arg in place of the first char_buf arg, resolving
+// its path takes at least 4 tail calls, so the chain takes at least 35.
+func tailCallLimitPolicy(pid string, fd bool) string {
+	firstArg := `
+    - index: 1
+      type: "char_buf"
+      sizeFromArgIndex: 2`
+	if fd {
+		firstArg = `
+    - index: 0
+      type: "fd"`
+	}
+	charBufArg := `
+    - index: 1
+      type: "char_buf"
+      sizeFromArgIndex: 2`
+	selector := `
+    - matchPIDs:
+      - operator: In
+        followForks: true
+        isNamespacePID: false
+        values:
+        - ` + pid + `
+      matchArgs:
+      - index: 1
+        operator: "Prefix"
+        values:
+        - "hello"`
+
+	return `
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "tail-call-limit"
+spec:
+  kprobes:
+  - call: "sys_write"
+    syscall: true
+    return: true
+    returnArg:
+      index: 0
+      type: "int"
+    args:` + firstArg + strings.Repeat(charBufArg, 4) + `
+    selectors:` + strings.Repeat(selector, 5) + "\n"
+}
+
+func TestKprobeTailCallLimitSmallProgs(t *testing.T) {
+	if config.EnableLargeProgs() {
+		t.Skip("TAIL_CALL_PROCESS_2 and TAIL_CALL_ARGS_2 are only used by small programs")
+	}
+
+	pid := strconv.Itoa(int(observertesthelper.GetMyPid()))
+
+	err := checkCrd(t, tailCallLimitPolicy(pid, true))
+	require.ErrorContains(t, err, "can need 35 BPF tail calls")
+
+	var doneWG, readyWG sync.WaitGroup
+	defer doneWG.Wait()
+
+	ctx, cancel := context.WithTimeout(context.Background(), tus.Conf().CmdWaitTime)
+	defer cancel()
+
+	createCrdFile(t, tailCallLimitPolicy(pid, false))
+
+	obs, err := observertesthelper.GetDefaultObserverWithFile(t, ctx, testConfigFile, tus.Conf().TetragonLib, observertesthelper.WithMyPid())
+	require.NoError(t, err)
+	observertesthelper.LoopEvents(ctx, t, &doneWG, &readyWG, obs)
+	readyWG.Wait()
+
+	_, err = syscall.Write(1, []byte("hello world"))
+	require.NoError(t, err)
+
+	checker := ec.NewUnorderedEventChecker(ec.NewProcessKprobeChecker("").
+		WithFunctionName(sm.Full(arch.AddSyscallPrefixTestHelper(t, "sys_write"))))
+	require.NoError(t, jsonchecker.JsonTestCheck(t, checker))
 }
