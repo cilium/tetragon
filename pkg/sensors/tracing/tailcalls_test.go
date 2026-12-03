@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright Authors of Tetragon
+
+//go:build !windows
+
+package tracing
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	gt "github.com/cilium/tetragon/pkg/generictypes"
+)
+
+var (
+	smallKprobeChain = tailCallChain{setup: true, process2: true, args2: true, pathOffload: true, send: true}
+	v53KprobeChain   = tailCallChain{setup: true, pathOffload: true, send: true}
+	v61KprobeChain   = tailCallChain{setup: true, send: true}
+	// 6.9+ kernels with numeric iterators
+	v61IterKprobeChain = tailCallChain{singleFilter: true, setup: true, send: true}
+)
+
+func TestTailCallChainCount(t *testing.T) {
+	charBufs := []int{gt.GenericCharBuffer, gt.GenericCharBuffer, gt.GenericCharBuffer, gt.GenericCharBuffer, gt.GenericCharBuffer}
+	allArgs2 := []bool{true, true, true, true, true}
+
+	// The sys_write example from https://github.com/cilium/tetragon/issues/6092:
+	// FILTER and FILTER_2 for each selector, SETUP, PROCESS and PROCESS_2 for
+	// each arg, ARGS and ARGS_2 for each selector, then ACTIONS and SEND.
+	assert.Equal(t, 33, smallKprobeChain.count(charBufs, allArgs2, 1))
+	assert.Equal(t, 23, v53KprobeChain.count(charBufs, allArgs2, 1))
+	// a single FILTER per selector with numeric iterators
+	assert.Equal(t, 18, v61IterKprobeChain.count(charBufs, allArgs2, 1))
+
+	// No selectors and no args: FILTER, SETUP, ARGS, SEND
+	assert.Equal(t, 4, smallKprobeChain.count(nil, nil, 1))
+	assert.Equal(t, 4, v61IterKprobeChain.count(nil, nil, 1))
+
+	// Tracepoints run PROCESS (and PROCESS_2 on small objects) on the first
+	// argument slot even without arguments, and have no SETUP.
+	tp := tailCallChain{process2: true, args2: true, send: true}
+	assert.Equal(t, 5, tp.count(nil, nil, 1))
+
+	// A path argument resolves through TAIL_CALL_PATH before 6.1: path_init,
+	// 1 to 8 path_work rounds, then PROCESS again.
+	file := []int{gt.GenericFileType}
+	oneSel := []bool{false}
+	assert.Equal(t, 7, v61KprobeChain.count(file, oneSel, 1))
+	assert.Equal(t, 10, v53KprobeChain.count(file, oneSel, 1))
+	assert.Equal(t, 17, v53KprobeChain.count(file, oneSel, genericPathCalls))
+	// fd is read by TAIL_CALL_PROCESS on small objects, file needs PROCESS_2
+	// on both passes
+	assert.Equal(t, 10, smallKprobeChain.count([]int{gt.GenericFdType}, oneSel, 1))
+	assert.Equal(t, 12, smallKprobeChain.count(file, oneSel, 1))
+
+	// ARGS_2 is only used by small objects
+	noArgs2 := []bool{false, false, false, false, false}
+	assert.Equal(t, v53KprobeChain.count(charBufs, noArgs2, 1), v53KprobeChain.count(charBufs, allArgs2, 1))
+	assert.Equal(t, smallKprobeChain.count(charBufs, noArgs2, 1)+5, smallKprobeChain.count(charBufs, allArgs2, 1))
+}
+
+func TestTailCallChainCheck(t *testing.T) {
+	// 5 selectors and 2 path args on 5.3 - 6.0 objects: 26 tail calls
+	// when the paths resolve in one round, 40 at worst.
+	paths := []int{gt.GenericFileType, gt.GenericPathType}
+	sels := []bool{false, false, false, false, false}
+	require.Equal(t, 26, v53KprobeChain.count(paths, sels, 1))
+	require.Equal(t, 40, v53KprobeChain.count(paths, sels, genericPathCalls))
+
+	require.NoError(t, v53KprobeChain.check("hook", paths, sels, false))
+	require.ErrorContains(t, v53KprobeChain.check("hook", paths, sels, true), "can need 40 BPF tail calls")
+	require.NoError(t, v61KprobeChain.check("hook", paths, sels, true))
+
+	// 33 tail calls is within the limit.
+	charBufs := []int{gt.GenericCharBuffer, gt.GenericCharBuffer, gt.GenericCharBuffer, gt.GenericCharBuffer, gt.GenericCharBuffer}
+	allArgs2 := []bool{true, true, true, true, true}
+	require.NoError(t, smallKprobeChain.check("hook", charBufs, allArgs2, true))
+
+	// Exceeding the limit at the minimum is rejected without enforcement too.
+	fdCharBufs := []int{gt.GenericFdType, gt.GenericCharBuffer, gt.GenericCharBuffer, gt.GenericCharBuffer, gt.GenericCharBuffer}
+	require.ErrorContains(t, smallKprobeChain.check("hook", fdCharBufs, allArgs2, false), "can need 35 BPF tail calls")
+}
