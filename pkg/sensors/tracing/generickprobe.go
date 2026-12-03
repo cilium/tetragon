@@ -994,14 +994,6 @@ func addKprobe(funcName string, instance InstanceID, f *v1alpha1.KProbeSpec, in 
 		hasStackTrace:     selectors.HasStackTrace(f.Selectors),
 	}
 
-	kprobeEntry.pendingEvents, err = lru.New[pendingEventKey, pendingEvent[*tracing.MsgGenericKprobeUnix]](option.Config.RetprobesCacheSize)
-	if err != nil {
-		return errFn(err)
-	}
-
-	genericKprobeTable.AddEntry(&kprobeEntry)
-	eventConfig.FuncId = uint32(kprobeEntry.tableId.ID)
-
 	// Parse Filters into kernel filter logic
 	kprobeEntry.loadArgs.selectors.entry, err = selectors.InitKernelSelectorState(&selectors.KernelSelectorArgs{
 		Selectors:      f.Selectors,
@@ -1011,10 +1003,8 @@ func addKprobe(funcName string, instance InstanceID, f *v1alpha1.KProbeSpec, in 
 		Maps:           in.selMaps,
 		CelExprs:       in.celExprs,
 		StateIDs:       in.stateIDs,
-		ProbeID:        kprobeEntry.tableId.ID,
 	})
 	if err != nil {
-		genericKprobeTable.RemoveEntry(kprobeEntry.tableId)
 		return errFn(err)
 	}
 
@@ -1022,10 +1012,17 @@ func addKprobe(funcName string, instance InstanceID, f *v1alpha1.KProbeSpec, in 
 		kprobeEntry.loadArgs.selectors.retrn, err = selectors.InitKernelReturnSelectorState(f.Selectors, f.ReturnArg,
 			&kprobeEntry.actionArgs, nil, in.selMaps, in.stateIDs)
 		if err != nil {
-			genericKprobeTable.RemoveEntry(kprobeEntry.tableId)
 			return errFn(err)
 		}
 	}
+
+	kprobeEntry.pendingEvents, err = lru.New[pendingEventKey, pendingEvent[*tracing.MsgGenericKprobeUnix]](option.Config.RetprobesCacheSize)
+	if err != nil {
+		return errFn(err)
+	}
+
+	genericKprobeTable.AddEntry(&kprobeEntry)
+	eventConfig.FuncId = uint32(kprobeEntry.tableId.ID)
 
 	logger.GetLogger().
 		Info("Added kprobe", "return", setRetprobe, "function", kprobeEntry.funcName,
