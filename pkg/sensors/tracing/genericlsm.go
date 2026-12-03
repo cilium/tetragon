@@ -116,7 +116,7 @@ func (k *observerLsmSensor) LoadProbe(args sensors.LoadProbeArgs) error {
 			return err
 		}
 		if args.Load.Label == lsmCoreLabel {
-			args.Load.MapLoad = append(args.Load.MapLoad, selectorsMaploads(args.Load, gl.selectors, 0)...)
+			args.Load.MapLoad = append(args.Load.MapLoad, selectorsMaploads(args.Load, gl.selectors, 0, gl.tableId.ID)...)
 		}
 		var configData bytes.Buffer
 		binary.Write(&configData, binary.LittleEndian, gl.config)
