@@ -6,11 +6,13 @@
 package tracing
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/cilium/tetragon/pkg/config"
 	gt "github.com/cilium/tetragon/pkg/generictypes"
 )
 
@@ -88,4 +90,55 @@ func requireTailCallLimitError(t *testing.T, err error, calls int) {
 	var tcErr *TailCallLimitError
 	require.ErrorAs(t, err, &tcErr)
 	require.Equal(t, calls, tcErr.Calls)
+}
+
+// tailCallLimitPolicy returns a sys_write policy with an fd arg, 4 char_buf
+// args and 5 selectors that filter on a char_buf arg. With return: true, every
+// event scans all 5 selectors. On small objects, the chain takes 2 tail calls
+// per selector for the process filters, SETUP, 2 per char_buf arg, 2 per
+// selector for the argument filters, then ACTIONS and SEND. Resolving the fd
+// path takes at least 4 tail calls, so the chain takes at least 35. The
+// kprobe-tail-call-limit-small-progs policy test checks that the same policy
+// with a char_buf arg in place of the fd arg, which takes 33, works.
+func tailCallLimitPolicy() string {
+	charBufArg := `
+    - index: 1
+      type: "char_buf"
+      sizeFromArgIndex: 2`
+	selector := `
+    - matchBinaries:
+      - operator: In
+        values:
+        - "/usr/bin/true"
+      matchArgs:
+      - index: 1
+        operator: "Prefix"
+        values:
+        - "lseek("`
+
+	return `
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "tail-call-limit"
+spec:
+  kprobes:
+  - call: "sys_write"
+    syscall: true
+    return: true
+    returnArg:
+      index: 0
+      type: "int"
+    args:
+    - index: 0
+      type: "fd"` + strings.Repeat(charBufArg, 4) + `
+    selectors:` + strings.Repeat(selector, 5) + "\n"
+}
+
+func TestKprobeTailCallLimitSmallProgs(t *testing.T) {
+	if config.EnableLargeProgs() {
+		t.Skip("TAIL_CALL_PROCESS_2 and TAIL_CALL_ARGS_2 are only used by small programs")
+	}
+	err := checkCrd(t, tailCallLimitPolicy())
+	requireTailCallLimitError(t, err, 35)
 }
