@@ -941,6 +941,14 @@ func addKprobe(funcName string, instance InstanceID, f *v1alpha1.KProbeSpec, in 
 		eventConfig.Syscall = 0
 	}
 
+	tcProg := tailCallKprobe
+	if has.fentry {
+		tcProg = tailCallFentry
+	}
+	if err := checkTailCalls(tcProg, funcName, eventConfig.ArgType[:j], f.Selectors, f.Args, f.Data); err != nil {
+		return errFn(err)
+	}
+
 	// create a new entry on the table, and pass its id to BPF-side
 	// so that we can do the matching at event-generation time
 	kprobeEntry := genericKprobe{
