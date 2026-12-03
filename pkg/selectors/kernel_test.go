@@ -1891,6 +1891,25 @@ func TestHasSignalAction(t *testing.T) {
 	require.False(t, HasSignalAction(nil))
 }
 
+func TestHasReturnOverride(t *testing.T) {
+	for _, action := range []string{"Override", "override"} {
+		require.True(t, HasReturnOverride([]v1alpha1.KProbeSelector{
+			{MatchReturnActions: []v1alpha1.ActionSelector{{Action: "Post"}}},
+			{MatchReturnActions: []v1alpha1.ActionSelector{{Action: action}}},
+		}), action)
+	}
+	// Override in matchActions is not a return override
+	require.False(t, HasReturnOverride([]v1alpha1.KProbeSelector{
+		{MatchActions: []v1alpha1.ActionSelector{{Action: "Override"}}},
+	}))
+	for _, action := range []string{"Post", "Sigkill", "Set"} {
+		require.False(t, HasReturnOverride([]v1alpha1.KProbeSelector{
+			{MatchReturnActions: []v1alpha1.ActionSelector{{Action: action}}},
+		}), action)
+	}
+	require.False(t, HasReturnOverride(nil))
+}
+
 // The BPF side reverse-copies at most STRING_POSTFIX_MAX_MATCH_LENGTH-1 bytes
 // of the argument before the LPM lookup (see __copy_reverse in
 // bpf/process/types/basic.h), so a longer postfix value is loaded but can
