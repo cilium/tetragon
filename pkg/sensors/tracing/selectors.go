@@ -80,7 +80,7 @@ func validateReturnSelectors(selectorSpecs []v1alpha1.KProbeSelector, hasReturn 
 	return nil
 }
 
-func selectorsMaploads(load *program.Program, ks *selectors.KernelSelectorState, index uint32) []*program.MapLoad {
+func selectorsMaploads(load *program.Program, ks *selectors.KernelSelectorState, index uint32, funcID int) []*program.MapLoad {
 	rewriteSelectorConstants(load, ks.Usage())
 	selBuff := ks.CopyToFixedBuffer()
 	maps := []*program.MapLoad{
@@ -107,12 +107,12 @@ func selectorsMaploads(load *program.Program, ks *selectors.KernelSelectorState,
 		}, {
 			Name: "tg_mb_sel_opts",
 			Load: func(outerMap *ebpf.Map, _ string) error {
-				return populateMatchBinariesMaps(ks, outerMap)
+				return populateMatchBinariesMaps(ks, outerMap, funcID)
 			},
 		}, {
 			Name: "tg_mb_paths",
 			Load: func(outerMap *ebpf.Map, pinPathPrefix string) error {
-				return populateMatchBinariesPathsMaps(ks, pinPathPrefix, outerMap)
+				return populateMatchBinariesPathsMaps(ks, pinPathPrefix, outerMap, funcID)
 			},
 		}, {
 			Name: "string_prefix_maps",
@@ -568,12 +568,17 @@ func populateStringFilterMap(
 	return nil
 }
 
+func funcSelectorID(funcID, selID int) uint32 {
+	return uint32(funcID<<16 + selID)
+}
+
 func populateMatchBinariesMaps(
 	ks *selectors.KernelSelectorState,
 	bpfMap *ebpf.Map,
+	funcID int,
 ) error {
 	for selID, sel := range ks.MatchBinaries() {
-		if err := bpfMap.Update(uint32(selID), sel, ebpf.UpdateAny); err != nil {
+		if err := bpfMap.Update(funcSelectorID(funcID, selID), sel, ebpf.UpdateAny); err != nil {
 			return fmt.Errorf("failed to insert %v: %w", sel, err)
 		}
 	}
@@ -584,6 +589,7 @@ func populateMatchBinariesPathsMaps(
 	k *selectors.KernelSelectorState,
 	pinPathPrefix string,
 	outerMap *ebpf.Map,
+	funcID int,
 ) error {
 	maxEntriesFromAllSelector := k.MatchBinariesPathsMaxEntries()
 	matchBinaries := k.MatchBinaries()
@@ -595,7 +601,7 @@ func populateMatchBinariesPathsMaps(
 			maxEntries = maxEntriesFromAllSelector
 		}
 
-		innerName := fmt.Sprintf("tg_mb_path_%d", selectorID)
+		innerName := fmt.Sprintf("tg_mb_path_%d", funcSelectorID(funcID, selectorID))
 		innerSpec := &ebpf.MapSpec{
 			Name:       innerName,
 			Type:       ebpf.Hash,
@@ -618,7 +624,7 @@ func populateMatchBinariesPathsMaps(
 			}
 		}
 
-		if err := outerMap.Update(uint32(selectorID), uint32(innerMap.FD()), 0); err != nil {
+		if err := outerMap.Update(funcSelectorID(funcID, selectorID), uint32(innerMap.FD()), 0); err != nil {
 			return fmt.Errorf("failed to insert %s: %w", innerName, err)
 		}
 
