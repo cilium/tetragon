@@ -15,6 +15,10 @@ const (
 
 	// The default hierarchy for cgroupv2
 	CGROUP_DEFAULT_HIERARCHY = 0
+
+	// BPF map (pid -> cgroup id) populated by the base sensor when
+	// /proc/<pid>/comm is read. Used by CgroupIDFromPID.
+	ProcScanPidCgroupIDMapName = "tg_proc_scan_pid_cgroupid"
 )
 
 type CgroupModeCode int

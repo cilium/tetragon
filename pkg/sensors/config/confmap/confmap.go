@@ -37,6 +37,9 @@ type TetragonConfValue struct {
 	TgCgrpId          uint64   `align:"tg_cgrpid"`            // Tetragon cgroup ID
 	CgrpFsMagic       uint64   `align:"cgrp_fs_magic"`        // Cgroupv1 or cgroupv2
 	Pad               [8]uint8 `align:"pad"`
+
+	ProcScanPidCgroupIDDisabled uint32 `align:"proc_scan_pid_cgroupid_disabled"` // If set, stop populating tg_proc_scan_pid_cgroupid
+	Pad2                        uint32 `align:"pad2"`
 }
 
 var (
@@ -165,6 +168,17 @@ func ReadTgRuntimeConf(mapDir string) (*TetragonConfValue, error) {
 	}
 
 	return &v, nil
+}
+
+// DisableProcScanPidCgroupID tells the BPF programs to stop populating the
+// tg_proc_scan_pid_cgroupid map.
+func DisableProcScanPidCgroupID(mapDir string) error {
+	v, err := ReadTgRuntimeConf(mapDir)
+	if err != nil {
+		return err
+	}
+	v.ProcScanPidCgroupIDDisabled = 1
+	return UpdateConfMap(mapDir, v)
 }
 
 // UpdateConfMap updates the configuration map with the provided value
