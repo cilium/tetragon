@@ -159,7 +159,7 @@ type KernelSelectorState struct {
 	maps *KernelSelectorMaps
 
 	isUprobe bool
-	probeID  int
+	uprobeID int
 	// Override action instruction pointer delta, keyed by selector index
 	overrideActionIPDeltas map[int]int64
 
@@ -180,7 +180,7 @@ func NewKernelSelectorState(
 	listReader ValueReader,
 	maps *KernelSelectorMaps,
 	isUprobe bool,
-	probeID int,
+	uprobeID int,
 	overrideActionIPDeltas map[int]int64,
 	celExprs *CelExprFunctions,
 ) *KernelSelectorState {
@@ -199,7 +199,7 @@ func NewKernelSelectorState(
 		listReader:             listReader,
 		maps:                   maps,
 		isUprobe:               isUprobe,
-		probeID:                probeID,
+		uprobeID:               uprobeID,
 		overrideActionIPDeltas: overrideActionIPDeltas,
 		celExprFunctions:       celExprs,
 		matchWorkloadIDs:       make(map[int]policyfilter.PolicyID),
@@ -591,6 +591,6 @@ func (k *KernelSelectorState) CelExprFunctions() *CelExprFunctions {
 	return k.celExprFunctions
 }
 
-func (k *KernelSelectorState) ProbeSelectorID(selIdx int) uint32 {
-	return uint32(k.probeID<<16 + selIdx)
+func (k *KernelSelectorState) UprobeRegsMapID(selIdx int) uint32 {
+	return uint32(k.uprobeID<<16 + selIdx)
 }
