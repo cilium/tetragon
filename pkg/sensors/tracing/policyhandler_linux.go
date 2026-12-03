@@ -15,7 +15,6 @@ import (
 	"github.com/cilium/tetragon/pkg/policyconf"
 	"github.com/cilium/tetragon/pkg/policyfilter"
 	"github.com/cilium/tetragon/pkg/policystats"
-	"github.com/cilium/tetragon/pkg/selectors"
 	"github.com/cilium/tetragon/pkg/sensors"
 	"github.com/cilium/tetragon/pkg/sensors/program"
 	"github.com/cilium/tetragon/pkg/tracingpolicy"
@@ -60,31 +59,31 @@ func newPolicyInfo(
 
 func hasEnforcementActions(spec *v1alpha1.TracingPolicySpec) bool {
 	for _, kprobe := range spec.KProbes {
-		if selectors.HasEnforcementAction(kprobe.Selectors) || selectors.HasOverride(kprobe.Selectors) {
+		if hasEnforcementActionInSelectors(kprobe.Selectors, spec.SelectorsMacros) {
 			return true
 		}
 	}
 
 	for _, uprobe := range spec.UProbes {
-		if selectors.HasEnforcementAction(uprobe.Selectors) || selectors.HasOverride(uprobe.Selectors) {
+		if hasEnforcementActionInSelectors(uprobe.Selectors, spec.SelectorsMacros) {
 			return true
 		}
 	}
 
 	for _, tp := range spec.Tracepoints {
-		if selectors.HasEnforcementAction(tp.Selectors) || selectors.HasOverride(tp.Selectors) {
+		if hasEnforcementActionInSelectors(tp.Selectors, spec.SelectorsMacros) {
 			return true
 		}
 	}
 
 	for _, lsm := range spec.LsmHooks {
-		if selectors.HasEnforcementAction(lsm.Selectors) || selectors.HasOverride(lsm.Selectors) {
+		if hasEnforcementActionInSelectors(lsm.Selectors, spec.SelectorsMacros) {
 			return true
 		}
 	}
 
 	for _, usdt := range spec.Usdts {
-		if selectors.HasEnforcementAction(usdt.Selectors) || selectors.HasOverride(usdt.Selectors) {
+		if hasEnforcementActionInSelectors(usdt.Selectors, spec.SelectorsMacros) {
 			return true
 		}
 	}
