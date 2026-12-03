@@ -27,6 +27,7 @@ import (
 	"github.com/cilium/tetragon/pkg/policystore"
 	"github.com/cilium/tetragon/pkg/rthooks"
 	"github.com/cilium/tetragon/pkg/sensors"
+	"github.com/cilium/tetragon/pkg/sensors/config/confmap"
 	"github.com/cilium/tetragon/pkg/server/eventlog"
 
 	"github.com/cilium/tetragon/pkg/bpf"
@@ -684,6 +685,12 @@ func tetragonExecuteCtx(ctx context.Context, cancel context.CancelFunc, ready fu
 	// Wrap the caller's ready callback so the health package also reports the
 	// agent as fully initialized once startup completes.
 	wrappedReady := func() {
+		// The procfs walk is done and all startup sensors are loaded, so stop
+		// collecting pid -> cgroup id entries and drop the ones collected during
+		// the walk. Disable first so that no new entries appear after clearing.
+		if err := confmap.DisableProcScanPidCgroupID(option.Config.BpfDir); err != nil {
+			log.Warn("Failed to disable procfs walk BPF program", logfields.Error, err)
+		}
 		ready()
 		health.SetReady()
 	}
