@@ -614,7 +614,7 @@ func populateMatchBinariesMaps(
 	bpfMap *ebpf.Map,
 ) error {
 	for selID, sel := range ks.MatchBinaries() {
-		if err := bpfMap.Update(ks.ProbeSelectorID(selID), sel, ebpf.UpdateAny); err != nil {
+		if err := bpfMap.Update(uint32(selID), sel, ebpf.UpdateAny); err != nil {
 			return fmt.Errorf("failed to insert %v: %w", sel, err)
 		}
 	}
@@ -636,7 +636,7 @@ func populateMatchBinariesPathsMaps(
 			maxEntries = maxEntriesFromAllSelector
 		}
 
-		innerName := fmt.Sprintf("tg_mb_path_%d", k.ProbeSelectorID(selectorID))
+		innerName := fmt.Sprintf("tg_mb_path_%d", selectorID)
 		innerSpec := &ebpf.MapSpec{
 			Name:       innerName,
 			Type:       ebpf.Hash,
@@ -659,7 +659,7 @@ func populateMatchBinariesPathsMaps(
 			}
 		}
 
-		if err := outerMap.Update(k.ProbeSelectorID(selectorID), uint32(innerMap.FD()), 0); err != nil {
+		if err := outerMap.Update(uint32(selectorID), uint32(innerMap.FD()), 0); err != nil {
 			return fmt.Errorf("failed to insert %s: %w", innerName, err)
 		}
 
