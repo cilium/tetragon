@@ -36,6 +36,7 @@ import (
 
 	"github.com/cilium/tetragon/pkg/bugtool"
 	"github.com/cilium/tetragon/pkg/cgrouprate"
+	"github.com/cilium/tetragon/pkg/cgroups"
 	"github.com/cilium/tetragon/pkg/defaults"
 	"github.com/cilium/tetragon/pkg/encoder"
 	"github.com/cilium/tetragon/pkg/exporter"
@@ -690,6 +691,9 @@ func tetragonExecuteCtx(ctx context.Context, cancel context.CancelFunc, ready fu
 		// the walk. Disable first so that no new entries appear after clearing.
 		if err := confmap.DisableProcScanPidCgroupID(option.Config.BpfDir); err != nil {
 			log.Warn("Failed to disable procfs walk BPF program", logfields.Error, err)
+		}
+		if err := cgroups.ClearProcScanPidCgroupIDMap(); err != nil {
+			log.Warn("Failed to clear "+cgroups.ProcScanPidCgroupIDMapName+" map", logfields.Error, err)
 		}
 		ready()
 		health.SetReady()

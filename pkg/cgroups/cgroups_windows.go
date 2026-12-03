@@ -60,6 +60,10 @@ func CgroupIDFromPID(_ uint32) (uint64, error) {
 	return 0, constants.ErrWindowsNotSupported
 }
 
+func ClearProcScanPidCgroupIDMap() error {
+	return nil
+}
+
 func GetCgroupIDFromSubCgroup(_ string) (uint64, error) {
 	return 0, constants.ErrWindowsNotSupported
 }
