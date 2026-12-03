@@ -139,7 +139,7 @@ func populateUprobeRegs(m *ebpf.Map, id uint32, regs []processapi.RegAssignment,
 
 func populateSelectorRegsMap(m *ebpf.Map, selector *selectors.KernelSelectorState, dynOvs map[int]*DynamicOverride) error {
 	for selIdx, regs := range selector.Regs() {
-		err := populateUprobeRegs(m, selector.ProbeSelectorID(selIdx), regs, dynOvs[selIdx])
+		err := populateUprobeRegs(m, selector.UprobeRegsMapID(selIdx), regs, dynOvs[selIdx])
 		if err != nil {
 			return err
 		}
@@ -826,7 +826,7 @@ func initUprobeSelectors(spec *v1alpha1.UProbeSpec, in *addUprobeIn, state *upro
 		Args:                   spec.Args,
 		Data:                   spec.Data,
 		IsUprobe:               true,
-		ProbeID:                nextIdx,
+		UprobeID:               nextIdx,
 		OverrideActionIPDeltas: ipDeltas,
 		BinaryPath:             spec.Path,
 		CelExprs:               in.celExprs,
