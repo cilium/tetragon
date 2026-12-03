@@ -8,8 +8,12 @@ package tracing
 import (
 	"fmt"
 
+	"github.com/cilium/tetragon/pkg/bpf"
+	"github.com/cilium/tetragon/pkg/config"
 	gt "github.com/cilium/tetragon/pkg/generictypes"
+	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 	"github.com/cilium/tetragon/pkg/logger"
+	"github.com/cilium/tetragon/pkg/selectors"
 )
 
 // The generic entry programs process an event through a chain of tail calls
@@ -22,6 +26,13 @@ const (
 	maxTailCalls = 33
 	// GENERIC_PATH_CALLS in bpf/process/generic_path.h
 	genericPathCalls = 8
+)
+
+type tailCallProg int
+
+const (
+	tailCallKprobe tailCallProg = iota
+	tailCallFentry
 )
 
 // tailCallChain describes the tail call chain of the BPF objects being loaded.
@@ -46,6 +57,25 @@ type tailCallChain struct {
 	// send: TAIL_CALL_SEND follows TAIL_CALL_ACTIONS (all but LSM, which
 	// sends the event from a separate program).
 	send bool
+}
+
+func smallProgs() bool {
+	return !config.EnableV511Progs() && !config.EnableLargeProgs()
+}
+
+func newTailCallChain(prog tailCallProg) tailCallChain {
+	small := smallProgs()
+	pathOffload := !config.EnableV61Progs()
+	// Numeric iterators need 6.9, where fentry objects are always v5.11+,
+	// and the other objects are v5.11+ unless small programs are forced.
+	single := bpf.HasIterNum() && (prog == tailCallFentry || config.EnableV511Progs())
+
+	switch prog {
+	case tailCallFentry:
+		return tailCallChain{singleFilter: single, setup: true, args2: small, pathOffload: pathOffload, send: true}
+	default:
+		return tailCallChain{singleFilter: single, setup: true, process2: small, args2: small, pathOffload: pathOffload, send: true}
+	}
 }
 
 // is_read_arg_1() in bpf/process/generic_calls.h
@@ -165,4 +195,27 @@ func (c tailCallChain) check(hook string, argTypes []int, args2 []bool, enforcem
 			"hook", hook, "tailCalls", worst, "limit", maxTailCalls)
 	}
 	return nil
+}
+
+// checkTailCalls returns an error if an event of the hook can exceed the
+// kernel tail call limit with the BPF objects being loaded.
+func checkTailCalls(prog tailCallProg, hook string, argTypes []int32,
+	sels []v1alpha1.KProbeSelector, args, data []v1alpha1.KProbeArg) error {
+	c := newTailCallChain(prog)
+
+	types := make([]int, 0, len(argTypes))
+	for _, ty := range argTypes {
+		types = append(types, int(ty))
+	}
+
+	args2 := make([]bool, len(sels))
+	for i := range sels {
+		for _, ty := range selectors.ArgFilterTypes(&sels[i], args, data) {
+			if !isFilterArg1(ty) {
+				args2[i] = true
+			}
+		}
+	}
+
+	return c.check(hook, types, args2, selectors.HasEnforcementAction(sels))
 }
