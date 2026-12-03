@@ -321,6 +321,29 @@ func pathArgWarning(index uint32, ty int, s []v1alpha1.KProbeSelector) {
 	}
 }
 
+// hasEnforcementActionInSelectors returns true if the selectors contain an
+// enforcement action, either inline or in a macro that they reference.
+func hasEnforcementActionInSelectors(sels []v1alpha1.KProbeSelector, macros map[string]v1alpha1.KProbeSelector) bool {
+	if selectors.HasEnforcementAction(sels) || selectors.HasOverride(sels) {
+		return true
+	}
+
+	for _, s := range sels {
+		for _, macroName := range s.Macros {
+			macro, ok := macros[macroName]
+			if !ok {
+				continue
+			}
+			macroSelectors := []v1alpha1.KProbeSelector{macro}
+			if selectors.HasEnforcementAction(macroSelectors) || selectors.HasOverride(macroSelectors) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 func appendMacrosSelectors(selectors []v1alpha1.KProbeSelector, macros map[string]v1alpha1.KProbeSelector) error {
 	for i := range selectors {
 		selector := &selectors[i]

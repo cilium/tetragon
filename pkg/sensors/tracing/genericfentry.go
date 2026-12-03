@@ -11,7 +11,6 @@ import (
 
 	"github.com/cilium/tetragon/pkg/idtable"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
-	"github.com/cilium/tetragon/pkg/selectors"
 	"github.com/cilium/tetragon/pkg/sensors"
 	"github.com/cilium/tetragon/pkg/sensors/program"
 )
@@ -35,7 +34,7 @@ func createGenericFentrySensor(
 ) (*sensors.Sensor, error) {
 	// TODO support enforcement ;-)
 	for _, fentry := range spec.Fentries {
-		if selectors.HasEnforcementAction(fentry.Selectors) {
+		if hasEnforcementActionInSelectors(fentry.Selectors, spec.SelectorsMacros) {
 			return nil, errors.New("enforcement is not supported for fentry yet")
 		}
 	}
