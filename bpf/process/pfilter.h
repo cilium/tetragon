@@ -645,7 +645,7 @@ selector_process_filter_1(__u32 *f, __u32 index, struct execve_map_value *enter,
 	if (HAS_MATCH_WORKLOADS && !match_workloads(index))
 		return PFILTER_REJECT;
 
-	if (HAS_MATCH_BINARIES && !match_binaries(probe_selector_id(probe_id, index), enter, &enter->bin))
+	if (HAS_MATCH_BINARIES && !match_binaries(func_selector_id(probe_id, index), enter, &enter->bin))
 		return PFILTER_REJECT;
 
 #ifdef __LARGE_BPF_PROG
@@ -654,7 +654,7 @@ selector_process_filter_1(__u32 *f, __u32 index, struct execve_map_value *enter,
 
 		if (parent_bin)
 			/* matchParentBinaries selector index is in range [MAX_SELECTORS; MAX_SELECTORS * 2) */
-			if (!match_binaries(probe_selector_id(probe_id, index + MAX_SELECTORS), enter, parent_bin))
+			if (!match_binaries(func_selector_id(probe_id, index + MAX_SELECTORS), enter, parent_bin))
 				return PFILTER_REJECT;
 	}
 
