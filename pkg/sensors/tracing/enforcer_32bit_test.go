@@ -6,6 +6,8 @@
 package tracing
 
 import (
+	"errors"
+	"os/exec"
 	"runtime"
 	"syscall"
 	"testing"
@@ -18,6 +20,19 @@ import (
 	"github.com/cilium/tetragon/pkg/syscallinfo/i386"
 	"github.com/cilium/tetragon/pkg/testutils"
 )
+
+// enforcerTester32 returns the path of the 32-bit enforcer tester, and skips the
+// test if the host can't run it. Some arm64 CPUs, like Neoverse V3, can't run
+// 32-bit code, and the kernel may be built without 32-bit compat support. The
+// tester only calls prctl with an invalid option when run without arguments.
+func enforcerTester32(t *testing.T) string {
+	t.Helper()
+	test := testutils.RepoRootPath("contrib/tester-progs/enforcer-tester-32")
+	if err := exec.Command(test).Run(); errors.Is(err, syscall.ENOEXEC) {
+		t.Skipf("host can't run 32-bit binaries: %v", err)
+	}
+	return test
+}
 
 func TestEnforcerOverride32(t *testing.T) {
 	testEnforcerCheckSkip(t)
@@ -38,7 +53,7 @@ func TestEnforcerOverride32(t *testing.T) {
 		t.Fatalf("Unknown arch: %s", a)
 	}
 
-	test := testutils.RepoRootPath("contrib/tester-progs/enforcer-tester-32")
+	test := enforcerTester32(t)
 	yaml := NewEnforcerSpecBuilder("enforcer-override").
 		WithSyscallList(syscallVal).
 		WithMatchBinaries(test).
@@ -82,7 +97,7 @@ func TestEnforcerSignal32(t *testing.T) {
 		t.Fatalf("Unknown arch: %s", a)
 	}
 
-	test := testutils.RepoRootPath("contrib/tester-progs/enforcer-tester-32")
+	test := enforcerTester32(t)
 	yaml := NewEnforcerSpecBuilder("enforcer-signal").
 		WithSyscallList(syscallVal).
 		WithMatchBinaries(test).
@@ -128,7 +143,7 @@ func TestEnforcerOverrideBothBits(t *testing.T) {
 		t.Fatalf("Unknown arch: %s", a)
 	}
 
-	test32 := testutils.RepoRootPath("contrib/tester-progs/enforcer-tester-32")
+	test32 := enforcerTester32(t)
 	test64 := testutils.RepoRootPath("contrib/tester-progs/enforcer-tester")
 
 	yaml := NewEnforcerSpecBuilder("enforcer-override").
