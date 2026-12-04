@@ -38,6 +38,9 @@ const (
 
 type featureOutput struct {
 	Name string `json:"name"`
+	// Reasons are the descriptions of what in the selector requires the
+	// feature.
+	Reasons []string `json:"reasons,omitempty"`
 	// Available is only set with --verify.
 	Available *bool `json:"available,omitempty"`
 }
@@ -76,7 +79,7 @@ func newPolicyFeaturesOutput(hooks []tracing.HookFeatures, verify bool) (*policy
 		for idx, feats := range hook.Selectors {
 			so := selectorOutput{Index: idx, Features: []featureOutput{}}
 			for _, feat := range feats {
-				fo := featureOutput{Name: feat.Name}
+				fo := featureOutput{Name: feat.Name, Reasons: feat.Reasons}
 				if verify {
 					available := feat.Fn()
 					allAvailable = allAvailable && available
@@ -98,6 +101,10 @@ func availableMark(available bool, c *encoder.Colorer) string {
 		return c.Green.Sprint(featureAvailableMark)
 	}
 	return c.Red.Sprint(featureMissingMark)
+}
+
+func (f *featureOutput) reasons() string {
+	return strings.Join(f.Reasons, "; ")
 }
 
 func (h *hookOutput) id() string {
@@ -123,6 +130,9 @@ func (o *policyFeaturesOutput) writeText(w io.Writer, c *encoder.Colorer) error 
 				if feat.Available != nil {
 					line += " " + availableMark(*feat.Available, c)
 				}
+				if len(feat.Reasons) > 0 {
+					line += " (" + feat.reasons() + ")"
+				}
 				b.WriteString("\t\t" + line + "\n")
 			}
 		}
@@ -141,13 +151,13 @@ func (o *policyFeaturesOutput) writeJSON(w io.Writer) error {
 // with a row for each feature required by each selector of each hook.
 func (o *policyFeaturesOutput) tableRows() [][]string {
 	noColor := encoder.NewColorer(encoder.Never)
-	header := []string{"Hook", "Selector", "Feature"}
+	header := []string{"Hook", "Selector", "Feature", "Reasons"}
 	if o.verify {
 		header = append(header, "Available")
 	}
 	rows := [][]string{header}
-	add := func(hook *hookOutput, selector, feature, available string) {
-		row := []string{hook.id() + " " + hook.Name, selector, feature}
+	add := func(hook *hookOutput, selector, feature, reasons, available string) {
+		row := []string{hook.id() + " " + hook.Name, selector, feature, reasons}
 		if o.verify {
 			row = append(row, available)
 		}
@@ -157,13 +167,13 @@ func (o *policyFeaturesOutput) tableRows() [][]string {
 	for i := range o.Hooks {
 		hook := &o.Hooks[i]
 		if len(hook.Selectors) == 0 {
-			add(hook, "-", "none", "")
+			add(hook, "-", "none", "", "")
 			continue
 		}
 		for _, sel := range hook.Selectors {
 			selector := strconv.Itoa(sel.Index)
 			if len(sel.Features) == 0 {
-				add(hook, selector, "none", "")
+				add(hook, selector, "none", "", "")
 				continue
 			}
 			for _, feat := range sel.Features {
@@ -171,7 +181,7 @@ func (o *policyFeaturesOutput) tableRows() [][]string {
 				if feat.Available != nil {
 					available = availableMark(*feat.Available, noColor)
 				}
-				add(hook, selector, feat.Name, available)
+				add(hook, selector, feat.Name, feat.reasons(), available)
 			}
 		}
 	}

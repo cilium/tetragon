@@ -129,7 +129,7 @@ spec:
 	require.NoError(t, err)
 	require.Len(t, hooks, 2)
 
-	names := func(feats []bpf.FeatureProbe) []string {
+	names := func(feats []SelectorFeature) []string {
 		var ret []string
 		for _, f := range feats {
 			ret = append(ret, f.Name)
@@ -145,6 +145,8 @@ spec:
 	require.Empty(t, kp.Selectors[0])
 	require.Equal(t, []string{"bpf_strnstr", largeProgsEnabledProbe, bpf.SignalHelperProbe, bpf.FmodRetProbe},
 		names(kp.Selectors[1]))
+	require.Equal(t, []string{"SubString operator"}, kp.Selectors[1][0].Reasons)
+	require.Equal(t, []string{"Override action on a security_ hook"}, kp.Selectors[1][3].Reasons)
 
 	tracepoint := hooks[1]
 	require.Equal(t, "tracepoints", tracepoint.Section)
@@ -153,6 +155,29 @@ spec:
 
 	// macros are expanded on a copy
 	require.Empty(t, spec.KProbes[0].Selectors[1].MatchArgs)
+}
+
+func TestSelectorsObjValidate(t *testing.T) {
+	obj := &SelectorsObj{
+		spec: make([]v1alpha1.KProbeSelector, 2),
+		features: map[int][]SelectorFeature{
+			1: {
+				{
+					Name: "available", Fn: func() bool { return true },
+					Reasons: []string{"rule A"},
+				},
+				{
+					Name: "missing", Fn: func() bool { return false },
+					Reasons: []string{"rule A", "rule B"},
+				},
+			},
+		},
+	}
+	require.EqualError(t, obj.Validate(),
+		"selectors[1]: missing kernel support for required bpf features: missing (rule A; rule B)")
+
+	obj.features[1] = obj.features[1][:1]
+	require.NoError(t, obj.Validate())
 }
 
 func TestHooksOf(t *testing.T) {

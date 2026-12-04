@@ -11,20 +11,25 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/encoder"
 	"github.com/cilium/tetragon/pkg/sensors/tracing"
 )
 
 func testHookFeatures() []tracing.HookFeatures {
-	available := bpf.FeatureProbe{Name: "available", Fn: func() bool { return true }}
-	missing := bpf.FeatureProbe{Name: "missing", Fn: func() bool { return false }}
+	available := tracing.SelectorFeature{
+		Name: "available", Fn: func() bool { return true },
+		Reasons: []string{"rule A"},
+	}
+	missing := tracing.SelectorFeature{
+		Name: "missing", Fn: func() bool { return false },
+		Reasons: []string{"rule A", "rule B"},
+	}
 	return []tracing.HookFeatures{
 		{
 			Section:   "kprobes",
 			Index:     0,
 			Name:      "security_file_open",
-			Selectors: [][]bpf.FeatureProbe{nil, {available, missing}},
+			Selectors: [][]tracing.SelectorFeature{nil, {available, missing}},
 		},
 		{
 			Section: "tracepoints",
@@ -42,8 +47,8 @@ func TestPolicyFeaturesText(t *testing.T) {
 	require.Equal(t, `kprobes[0] security_file_open:
 	Selector 0 | requirements: none
 	Selector 1 | requirements:
-		available
-		missing
+		available (rule A)
+		missing (rule A; rule B)
 tracepoints[0] raw_syscalls/sys_enter:
 	no selectors
 `, b.String())
@@ -55,8 +60,8 @@ tracepoints[0] raw_syscalls/sys_enter:
 	require.Equal(t, `kprobes[0] security_file_open:
 	Selector 0 | requirements: none
 	Selector 1 | requirements:
-		available `+featureAvailableMark+`
-		missing `+featureMissingMark+`
+		available `+featureAvailableMark+` (rule A)
+		missing `+featureMissingMark+` (rule A; rule B)
 tracepoints[0] raw_syscalls/sys_enter:
 	no selectors
 `, b.String())
@@ -64,8 +69,8 @@ tracepoints[0] raw_syscalls/sys_enter:
 	b.Reset()
 	always := encoder.NewColorer(encoder.Always)
 	require.NoError(t, out.writeText(&b, always))
-	require.Contains(t, b.String(), "available "+always.Green.Sprint(featureAvailableMark)+"\n")
-	require.Contains(t, b.String(), "missing "+always.Red.Sprint(featureMissingMark)+"\n")
+	require.Contains(t, b.String(), "available "+always.Green.Sprint(featureAvailableMark)+" (rule A)\n")
+	require.Contains(t, b.String(), "missing "+always.Red.Sprint(featureMissingMark)+" (rule A; rule B)\n")
 }
 
 func TestPolicyFeaturesJSON(t *testing.T) {
@@ -76,7 +81,10 @@ func TestPolicyFeaturesJSON(t *testing.T) {
 		{"section": "kprobes", "index": 0, "name": "security_file_open",
 		 "selectors": [
 			{"index": 0, "features": []},
-			{"index": 1, "features": [{"name": "available"}, {"name": "missing"}]}
+			{"index": 1, "features": [
+				{"name": "available", "reasons": ["rule A"]},
+				{"name": "missing", "reasons": ["rule A", "rule B"]}
+			]}
 		 ]},
 		{"section": "tracepoints", "index": 0, "name": "raw_syscalls/sys_enter",
 		 "selectors": []}
@@ -100,23 +108,23 @@ func TestPolicyFeaturesMarkdown(t *testing.T) {
 	out, _ := newPolicyFeaturesOutput(testHookFeatures(), false)
 	var b bytes.Buffer
 	require.NoError(t, out.writeMarkdown(&b))
-	require.Equal(t, `| Hook | Selector | Feature |
-|---|---|---|
-| kprobes[0] security_file_open | 0 | none |
-| kprobes[0] security_file_open | 1 | available |
-| kprobes[0] security_file_open | 1 | missing |
-| tracepoints[0] raw_syscalls/sys_enter | - | none |
+	require.Equal(t, `| Hook | Selector | Feature | Reasons |
+|---|---|---|---|
+| kprobes[0] security_file_open | 0 | none |  |
+| kprobes[0] security_file_open | 1 | available | rule A |
+| kprobes[0] security_file_open | 1 | missing | rule A; rule B |
+| tracepoints[0] raw_syscalls/sys_enter | - | none |  |
 `, b.String())
 
 	out, _ = newPolicyFeaturesOutput(testHookFeatures(), true)
 	b.Reset()
 	require.NoError(t, out.writeMarkdown(&b))
-	require.Equal(t, `| Hook | Selector | Feature | Available |
-|---|---|---|---|
-| kprobes[0] security_file_open | 0 | none |  |
-| kprobes[0] security_file_open | 1 | available | `+featureAvailableMark+` |
-| kprobes[0] security_file_open | 1 | missing | `+featureMissingMark+` |
-| tracepoints[0] raw_syscalls/sys_enter | - | none |  |
+	require.Equal(t, `| Hook | Selector | Feature | Reasons | Available |
+|---|---|---|---|---|
+| kprobes[0] security_file_open | 0 | none |  |  |
+| kprobes[0] security_file_open | 1 | available | rule A | `+featureAvailableMark+` |
+| kprobes[0] security_file_open | 1 | missing | rule A; rule B | `+featureMissingMark+` |
+| tracepoints[0] raw_syscalls/sys_enter | - | none |  |  |
 `, b.String())
 
 	// cells can't break the table
@@ -124,27 +132,27 @@ func TestPolicyFeaturesMarkdown(t *testing.T) {
 	out, _ = newPolicyFeaturesOutput(hooks, false)
 	b.Reset()
 	require.NoError(t, out.writeMarkdown(&b))
-	require.Contains(t, b.String(), `| uprobes[0] /bin/a\|b | - | none |`)
+	require.Contains(t, b.String(), `| uprobes[0] /bin/a\|b | - | none |  |`)
 }
 
 func TestPolicyFeaturesTab(t *testing.T) {
 	out, _ := newPolicyFeaturesOutput(testHookFeatures(), false)
 	var b bytes.Buffer
 	require.NoError(t, out.writeTab(&b))
-	require.Equal(t, `HOOK                                    SELECTOR   FEATURE
+	require.Equal(t, `HOOK                                    SELECTOR   FEATURE     REASONS
 kprobes[0] security_file_open           0          none
-kprobes[0] security_file_open           1          available
-kprobes[0] security_file_open           1          missing
+kprobes[0] security_file_open           1          available   rule A
+kprobes[0] security_file_open           1          missing     rule A; rule B
 tracepoints[0] raw_syscalls/sys_enter   -          none
 `, b.String())
 
 	out, _ = newPolicyFeaturesOutput(testHookFeatures(), true)
 	b.Reset()
 	require.NoError(t, out.writeTab(&b))
-	require.Equal(t, `HOOK                                    SELECTOR   FEATURE     AVAILABLE
+	require.Equal(t, `HOOK                                    SELECTOR   FEATURE     REASONS          AVAILABLE
 kprobes[0] security_file_open           0          none
-kprobes[0] security_file_open           1          available   `+featureAvailableMark+`
-kprobes[0] security_file_open           1          missing     `+featureMissingMark+`
+kprobes[0] security_file_open           1          available   rule A           `+featureAvailableMark+`
+kprobes[0] security_file_open           1          missing     rule A; rule B   `+featureMissingMark+`
 tracepoints[0] raw_syscalls/sys_enter   -          none
 `, b.String())
 }

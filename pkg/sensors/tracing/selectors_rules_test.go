@@ -103,36 +103,42 @@ func TestRegisterPanics(t *testing.T) {
 	require.PanicsWithValue(t, "tracing: feature rule without Desc", func() { RegisterFeatureRule("foo", rule("")) })
 }
 
-// The default rules apply first, then the ones of the section, and a feature
-// required by several rules is listed once.
-func TestSelectorFeaturesOrder(t *testing.T) {
+func TestSelectorFeaturesReasons(t *testing.T) {
 	sel := v1alpha1.KProbeSelector{
+		MatchArgs: []v1alpha1.ArgSelector{{Operator: "SubString"}},
 		MatchActions: []v1alpha1.ActionSelector{
 			{Action: "Override", SoPath: "/lib/libfoo.so", ArgNewSymbol: "foo"},
 		},
 	}
-	names := func(feats []bpf.FeatureProbe) []string {
-		var ret []string
-		for _, f := range feats {
-			ret = append(ret, f.Name)
-		}
-		return ret
+	uprobe := &v1alpha1.UProbeSpec{Path: "/bin/true"}
+	var got []string
+	for _, f := range selectorFeatures(sectionUprobes, uprobe, &sel) {
+		got = append(got, f.String())
 	}
+	require.Equal(t, []string{
+		"bpf_strnstr (SubString operator)",
+		"uprobe_regs_change (Override, return Override or Set action on a uprobe)",
+		"probe_write_user (Override action with sopath on a uprobe)",
+		"bpf_iter_task_vma_new (Override action with sopath on a uprobe)",
+	}, got)
 
+	// The same feature required by two rules is listed once, with both
+	// reasons, the default rules first.
 	withTestRegistry(t, false)
 	RegisterPolicyHooks(sectionUprobes, noPolicyHooks)
 	RegisterFeatureRule(sectionUprobes, FeatureRule{
-		Desc: "rule B", Match: IsSODynamic,
-		Feats: []bpf.FeatureProbe{bpf.ProbeWriteUserFeature, bpf.UprobeRegsChangeFeature},
+		Desc: "rule B", Match: IsSODynamic, Feats: []bpf.FeatureProbe{bpf.UprobeRegsChangeFeature},
 	})
 	RegisterDefaultFeatureRule(FeatureRule{
 		Desc: "rule A", Match: selectors.HasOverride, Feats: []bpf.FeatureProbe{bpf.UprobeRegsChangeFeature},
 	})
-	require.Equal(t, []string{bpf.UprobeRegsChangeProbe, bpf.ProbeWriteUserProbe},
-		names(selectorFeatures(sectionUprobes, &v1alpha1.UProbeSpec{Path: "/bin/true"}, &sel)))
+	feats := selectorFeatures(sectionUprobes, uprobe, &sel)
+	require.Len(t, feats, 1)
+	require.Equal(t, []string{"rule A", "rule B"}, feats[0].Reasons)
 	// the rules of a section don't apply to the others
-	require.Equal(t, []string{bpf.UprobeRegsChangeProbe},
-		names(selectorFeatures(sectionKprobes, &v1alpha1.KProbeSpec{}, &sel)))
+	feats = selectorFeatures(sectionKprobes, &v1alpha1.KProbeSpec{}, &sel)
+	require.Len(t, feats, 1)
+	require.Equal(t, []string{"rule A"}, feats[0].Reasons)
 }
 
 func TestFeatureRuleHook(t *testing.T) {
@@ -174,7 +180,7 @@ func TestRegisterOtherModule(t *testing.T) {
 	hooks, err := ParsePolicyFeatures(spec)
 	require.NoError(t, err)
 	require.Len(t, hooks, 2)
-	names := func(feats []bpf.FeatureProbe) []string {
+	names := func(feats []SelectorFeature) []string {
 		var ret []string
 		for _, f := range feats {
 			ret = append(ret, f.Name)

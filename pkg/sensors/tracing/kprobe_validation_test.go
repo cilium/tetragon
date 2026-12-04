@@ -74,7 +74,8 @@ func TestValidateSubStringSelectorFeatures(t *testing.T) {
 			if bpf.HasKfunc(test.kfunc) {
 				require.NoError(t, err)
 			} else {
-				require.EqualError(t, err, "selectors[0]: missing kernel support for required bpf features: "+test.kfunc)
+				require.EqualError(t, err, "selectors[0]: missing kernel support for required bpf features: "+
+					test.kfunc+" ("+test.operator+" operator)")
 			}
 			require.Equal(t, test.operator, test.selectorSpecs[0].MatchArgs[0].Operator)
 		})

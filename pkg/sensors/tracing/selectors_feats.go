@@ -15,10 +15,25 @@ import (
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 )
 
+// SelectorFeature is a bpf feature required by a selector, with the reasons
+// it is required, i.e. the descriptions of the rules requiring it.
+type SelectorFeature struct {
+	bpf.FeatureProbe
+	Reasons []string
+}
+
+// String returns the feature name followed by the reasons it is required.
+func (f *SelectorFeature) String() string {
+	if len(f.Reasons) == 0 {
+		return f.Name
+	}
+	return fmt.Sprintf("%s (%s)", f.Name, strings.Join(f.Reasons, "; "))
+}
+
 type SelectorsObj struct {
 	spec []v1alpha1.KProbeSelector
 	// int is the index in the above spec
-	features map[int][]bpf.FeatureProbe
+	features map[int][]SelectorFeature
 }
 
 // ParseSelectorsObj computes, for each selector in selectorSpecs, the bpf
@@ -26,7 +41,7 @@ type SelectorsObj struct {
 // policy spec, e.g. "kprobes". spec is the spec of the hook, e.g. a
 // *v1alpha1.KProbeSpec, passed to the FeatureRule.Hook filters.
 func ParseSelectorsObj(section string, spec any, selectorSpecs []v1alpha1.KProbeSelector) *SelectorsObj {
-	features := make(map[int][]bpf.FeatureProbe)
+	features := make(map[int][]SelectorFeature)
 	for idx := range selectorSpecs {
 		if feats := selectorFeatures(section, spec, &selectorSpecs[idx]); len(feats) > 0 {
 			features[idx] = feats
@@ -35,7 +50,7 @@ func ParseSelectorsObj(section string, spec any, selectorSpecs []v1alpha1.KProbe
 	return &SelectorsObj{spec: selectorSpecs, features: features}
 }
 
-func (s *SelectorsObj) Features(idx int) []bpf.FeatureProbe {
+func (s *SelectorsObj) Features(idx int) []SelectorFeature {
 	return s.features[idx]
 }
 
@@ -47,7 +62,7 @@ func (s *SelectorsObj) Validate() error {
 		var missing []string
 		for _, feat := range s.Features(idx) {
 			if !feat.Fn() {
-				missing = append(missing, feat.Name)
+				missing = append(missing, feat.String())
 			}
 		}
 		if len(missing) > 0 {
@@ -70,7 +85,7 @@ type HookFeatures struct {
 	Name string
 	// Selectors holds, for each selector of the hook, the features it
 	// requires. It is empty if the hook has no selectors.
-	Selectors [][]bpf.FeatureProbe
+	Selectors [][]SelectorFeature
 }
 
 // PolicyHook is a hook of a tracing policy, with its selectors.
@@ -122,7 +137,7 @@ func ParsePolicyFeatures(spec *v1alpha1.TracingPolicySpec) ([]HookFeatures, erro
 				Section:   ph.section,
 				Index:     hook.Index,
 				Name:      hook.Name,
-				Selectors: make([][]bpf.FeatureProbe, len(sels)),
+				Selectors: make([][]SelectorFeature, len(sels)),
 			}
 			for i := range sels {
 				hf.Selectors[i] = obj.Features(i)

@@ -121,7 +121,7 @@ func AllOf(matchers ...SelectorMatcher) SelectorMatcher {
 // Hook, requires Feats.
 type FeatureRule struct {
 	// Desc describes what the selector uses, e.g. "SubString operator". It
-	// identifies the rule, and must be unique.
+	// is shown as the reason the features are required, and must be unique.
 	Desc string
 	// Hook, if set, restricts the rule to the hooks whose spec, e.g. a
 	// *v1alpha1.KProbeSpec, it returns true for.
@@ -232,11 +232,12 @@ func RegisterFeatureRule(section string, rule FeatureRule) {
 // selectorFeatures returns the bpf features required by a single selector of
 // a hook of the given section, whose spec is spec: the ones of the default
 // rules, then the ones of the rules of the section, in registration order. A
-// feature required by several rules is listed once.
-func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []bpf.FeatureProbe {
+// feature required by several rules is listed once, with all their
+// descriptions as reasons.
+func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []SelectorFeature {
 	reg := useRegistry()
 	sels := []v1alpha1.KProbeSelector{*sel}
-	var feats []bpf.FeatureProbe
+	var feats []SelectorFeature
 	for _, rules := range [][]FeatureRule{reg.defaultRules, reg.sectionRules[section]} {
 		for i := range rules {
 			rule := &rules[i]
@@ -247,9 +248,12 @@ func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []
 				continue
 			}
 			for _, f := range rule.Feats {
-				if !slices.ContainsFunc(feats, func(e bpf.FeatureProbe) bool { return e.Name == f.Name }) {
-					feats = append(feats, f)
+				idx := slices.IndexFunc(feats, func(e SelectorFeature) bool { return e.Name == f.Name })
+				if idx < 0 {
+					feats = append(feats, SelectorFeature{FeatureProbe: f})
+					idx = len(feats) - 1
 				}
+				feats[idx].Reasons = append(feats[idx].Reasons, rule.Desc)
 			}
 		}
 	}
