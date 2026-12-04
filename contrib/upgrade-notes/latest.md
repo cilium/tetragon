@@ -3,7 +3,8 @@
 Read the upgrade notes carefully before upgrading Tetragon.
 Depending on your setup, changes listed here might require a manual intervention.
 
-* TBD
+* The `tetra cri` and `tetra glob` commands moved to `tetra debug cri` and
+  `tetra debug glob`.
 
 ### Agent Options
 
