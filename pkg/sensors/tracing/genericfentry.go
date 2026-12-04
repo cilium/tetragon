@@ -28,6 +28,11 @@ func init() {
 		name: "fentrry sensor",
 	}
 	sensors.RegisterProbeType("generic_fentry", fentry)
+	RegisterPolicyHooks(sectionFentries, func(spec *v1alpha1.TracingPolicySpec) []PolicyHook {
+		return HooksOf(spec.Fentries, func(fe *v1alpha1.KProbeSpec) (string, []v1alpha1.KProbeSelector) {
+			return fe.Call, fe.Selectors
+		})
+	})
 }
 
 func createGenericFentrySensor(

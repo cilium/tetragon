@@ -63,6 +63,43 @@ func init() {
 	}
 	sensors.RegisterProbeType("generic_kprobe", kprobe)
 	observer.RegisterEventHandlerAtInit(ops.MSG_OP_GENERIC_KPROBE, handleGenericKprobe)
+
+	RegisterPolicyHooks(sectionKprobes, func(spec *v1alpha1.TracingPolicySpec) []PolicyHook {
+		return HooksOf(spec.KProbes, func(kp *v1alpha1.KProbeSpec) (string, []v1alpha1.KProbeSelector) {
+			return kp.Call, kp.Selectors
+		})
+	})
+	// Errors that are not about missing bpf features, e.g. Override on a
+	// kprobe that is neither a syscall nor a security_ hook, or Override on
+	// a security_ hook with kprobe_multi, are still reported by
+	// validateOverride.
+	RegisterFeatureRule(sectionKprobes, FeatureRule{
+		Desc:  "Override action on a syscall",
+		Hook:  isSyscallKprobe,
+		Match: selectors.HasOverride,
+		Feats: []bpf.FeatureProbe{bpf.OverrideReturnFeature},
+	})
+	RegisterFeatureRule(sectionKprobes, FeatureRule{
+		Desc:  "Override action on a security_ hook",
+		Hook:  isSecurityKprobe,
+		Match: selectors.HasOverride,
+		Feats: []bpf.FeatureProbe{bpf.FmodRetFeature},
+	})
+}
+
+// isSecurityKprobe reports whether spec is a kprobe on a security_ function,
+// following the same precedence as validateOverride (security_ first, then
+// syscall).
+func isSecurityKprobe(spec any) bool {
+	kp, ok := spec.(*v1alpha1.KProbeSpec)
+	return ok && strings.HasPrefix(kp.Call, "security_")
+}
+
+// isSyscallKprobe reports whether spec is a kprobe on a syscall, that is not
+// a security_ function.
+func isSyscallKprobe(spec any) bool {
+	kp, ok := spec.(*v1alpha1.KProbeSpec)
+	return ok && kp.Syscall && !isSecurityKprobe(spec)
 }
 
 type kprobeSelectors struct {

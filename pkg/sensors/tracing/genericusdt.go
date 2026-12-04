@@ -92,6 +92,11 @@ func init() {
 	}
 	sensors.RegisterProbeType("generic_usdt", usdt)
 	observer.RegisterEventHandlerAtInit(ops.MSG_OP_GENERIC_USDT, handleGenericUsdt)
+	RegisterPolicyHooks(sectionUsdts, func(spec *v1alpha1.TracingPolicySpec) []PolicyHook {
+		return HooksOf(spec.Usdts, func(us *v1alpha1.UsdtSpec) (string, []v1alpha1.KProbeSelector) {
+			return fmt.Sprintf("%s %s/%s", us.Path, us.Provider, us.Name), us.Selectors
+		})
+	})
 }
 
 func genericUsdtTableGet(id idtable.EntryID) (*genericUsdt, error) {

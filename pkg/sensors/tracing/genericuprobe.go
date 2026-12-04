@@ -168,6 +168,27 @@ func init() {
 	}
 	sensors.RegisterProbeType("generic_uprobe", uprobe)
 	observer.RegisterEventHandlerAtInit(ops.MSG_OP_GENERIC_UPROBE, handleGenericUprobe)
+
+	RegisterPolicyHooks(sectionUprobes, func(spec *v1alpha1.TracingPolicySpec) []PolicyHook {
+		return HooksOf(spec.UProbes, func(up *v1alpha1.UProbeSpec) (string, []v1alpha1.KProbeSelector) {
+			name := up.Path
+			if len(up.Symbols) > 0 {
+				name += " " + strings.Join(up.Symbols, ",")
+			}
+			return name, up.Selectors
+		})
+	})
+	// see setUprobeFeatures
+	RegisterFeatureRule(sectionUprobes, FeatureRule{
+		Desc:  "Override, return Override or Set action on a uprobe",
+		Match: AnyOf(selectors.HasOverride, selectors.HasReturnOverride, selectors.HasSet),
+		Feats: []bpf.FeatureProbe{bpf.UprobeRegsChangeFeature},
+	})
+	RegisterFeatureRule(sectionUprobes, FeatureRule{
+		Desc:  "Override action with sopath on a uprobe",
+		Match: AllOf(selectors.HasOverride, IsSODynamic),
+		Feats: append([]bpf.FeatureProbe{bpf.ProbeWriteUserFeature}, Kfuncs("bpf_iter_task_vma_new")...),
+	})
 }
 
 func genericUprobeTableGet(id idtable.EntryID) (*genericUprobe, error) {

@@ -63,6 +63,11 @@ func init() {
 	}
 	sensors.RegisterProbeType("generic_tracepoint", tp)
 	observer.RegisterEventHandlerAtInit(ops.MSG_OP_GENERIC_TRACEPOINT, handleGenericTracepoint)
+	RegisterPolicyHooks(sectionTracepoints, func(spec *v1alpha1.TracingPolicySpec) []PolicyHook {
+		return HooksOf(spec.Tracepoints, func(tp *v1alpha1.TracepointSpec) (string, []v1alpha1.KProbeSelector) {
+			return tp.Subsystem + "/" + tp.Event, tp.Selectors
+		})
+	})
 }
 
 // genericTracepoint is the internal representation of a tracepoint

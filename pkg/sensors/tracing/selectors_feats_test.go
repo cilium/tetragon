@@ -154,3 +154,25 @@ spec:
 	// macros are expanded on a copy
 	require.Empty(t, spec.KProbes[0].Selectors[1].MatchArgs)
 }
+
+func TestHooksOf(t *testing.T) {
+	kprobes := []v1alpha1.KProbeSpec{
+		{Call: "sys_a", Selectors: []v1alpha1.KProbeSelector{{}}},
+		{Call: "sys_b"},
+	}
+	hooks := HooksOf(kprobes, func(kp *v1alpha1.KProbeSpec) (string, []v1alpha1.KProbeSelector) {
+		return kp.Call, kp.Selectors
+	})
+	require.Len(t, hooks, 2)
+	for i, hook := range hooks {
+		require.Equal(t, i, hook.Index)
+		require.Equal(t, kprobes[i].Call, hook.Name)
+		require.Equal(t, kprobes[i].Selectors, hook.Selectors)
+		// Spec points to the item, for the FeatureRule.Hook filters
+		require.Same(t, &kprobes[i], hook.Spec)
+	}
+
+	require.Empty(t, HooksOf([]v1alpha1.KProbeSpec(nil), func(*v1alpha1.KProbeSpec) (string, []v1alpha1.KProbeSelector) {
+		return "", nil
+	}))
+}
