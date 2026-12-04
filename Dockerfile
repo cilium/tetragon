@@ -90,8 +90,8 @@ RUN curl -L https://github.com/libbpf/bpftool/releases/download/${BPFTOOL_TAG}/b
 FROM docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS cli-autocomplete
 COPY --from=tetragon-builder /go/src/github.com/cilium/tetragon/tetra /usr/bin/
 RUN apk add --no-cache bash-completion && \
-    tetra completion bash > /etc/bash_completion.d/tetra && \
-    chmod a+r /etc/bash_completion.d/tetra
+    tetra completion bash > /usr/share/bash-completion/completions/tetra && \
+    chmod a+r /usr/share/bash-completion/completions/tetra
 
 # Almost final step runs on target platform (might need emulation) and
 # retrieves (cross-)compiled binaries from builders
@@ -106,10 +106,10 @@ COPY --from=tetragon-builder /go/src/github.com/cilium/tetragon/tetra /usr/bin/
 COPY --from=gops /gops/gops /usr/bin/
 COPY --from=bpf-builder /go/src/github.com/cilium/tetragon/bpf/objs/* /var/lib/tetragon/
 COPY --from=cli-autocomplete /etc/bash/bash_completion.sh /etc/bash/bash_completion.sh
-COPY --from=cli-autocomplete /etc/bash_completion.d/000_bash_completion_compat.bash /etc/bash_completion.d/000_bash_completion_compat.bash
-COPY --from=cli-autocomplete /etc/bash_completion.d/tetra /etc/bash_completion.d/tetra
 COPY --from=cli-autocomplete /usr/share/bash-completion/bash_completion /usr/share/bash-completion/bash_completion
-COPY --from=cli-autocomplete /usr/share/bash-completion/completions/ip /usr/share/bash-completion/completions/ip
+COPY --from=cli-autocomplete /usr/share/bash-completion/startup-core/000_bash_completion_compat.bash /usr/share/bash-completion/startup-core/000_bash_completion_compat.bash
+COPY --from=cli-autocomplete /usr/share/bash-completion/completions/tetra /usr/share/bash-completion/completions/tetra
+COPY --from=cli-autocomplete /usr/share/bash-completion/completions-core/ip.bash /usr/share/bash-completion/completions-core/ip.bash
 ENTRYPOINT ["/usr/bin/tetragon"]
 
 # This target only builds with the `--target release` option and reduces the
