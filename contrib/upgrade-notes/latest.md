@@ -5,6 +5,10 @@ Depending on your setup, changes listed here might require a manual intervention
 
 * The `tetra cri` and `tetra glob` commands moved to `tetra debug cri` and
   `tetra debug glob`.
+* Tetragon supports the same Kubernetes versions as upstream Kubernetes,
+  currently 1.35 to 1.37, and CI tests the oldest of them. CI does not test
+  older versions. Since v1.8.0, Kubernetes 1.31 and earlier reject the
+  TracingPolicy CRDs.
 
 ### Agent Options
 
