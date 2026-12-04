@@ -12,6 +12,7 @@ import (
 
 	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
+	"github.com/cilium/tetragon/pkg/tracingpolicy"
 )
 
 func TestParseSelectorsObjFeatures(t *testing.T) {
@@ -89,4 +90,67 @@ func TestParseSelectorsObjFeatures(t *testing.T) {
 			require.Equal(t, test.want, got)
 		})
 	}
+}
+
+func TestParsePolicyFeatures(t *testing.T) {
+	tp, err := tracingpolicy.FromYAML(`apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: features
+spec:
+  selectorsMacros:
+    etc:
+      matchArgs:
+      - index: 0
+        operator: SubString
+        values: ["/etc"]
+  kprobes:
+  - call: "security_file_open"
+    syscall: false
+    args:
+    - index: 0
+      type: file
+    selectors:
+    - matchActions:
+      - action: Post
+    - macros: ["etc"]
+      matchActions:
+      - action: Sigkill
+      - action: Override
+        argError: -1
+  tracepoints:
+  - subsystem: "raw_syscalls"
+    event: "sys_enter"
+`)
+	require.NoError(t, err)
+
+	spec := tp.TpSpec()
+	hooks, err := ParsePolicyFeatures(spec)
+	require.NoError(t, err)
+	require.Len(t, hooks, 2)
+
+	names := func(feats []bpf.FeatureProbe) []string {
+		var ret []string
+		for _, f := range feats {
+			ret = append(ret, f.Name)
+		}
+		return ret
+	}
+
+	kp := hooks[0]
+	require.Equal(t, "kprobes", kp.Section)
+	require.Equal(t, 0, kp.Index)
+	require.Equal(t, "security_file_open", kp.Name)
+	require.Len(t, kp.Selectors, 2)
+	require.Empty(t, kp.Selectors[0])
+	require.Equal(t, []string{"bpf_strnstr", largeProgsEnabledProbe, bpf.SignalHelperProbe, bpf.FmodRetProbe},
+		names(kp.Selectors[1]))
+
+	tracepoint := hooks[1]
+	require.Equal(t, "tracepoints", tracepoint.Section)
+	require.Equal(t, "raw_syscalls/sys_enter", tracepoint.Name)
+	require.Empty(t, tracepoint.Selectors)
+
+	// macros are expanded on a copy
+	require.Empty(t, spec.KProbes[0].Selectors[1].MatchArgs)
 }

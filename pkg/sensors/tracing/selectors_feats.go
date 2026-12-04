@@ -8,6 +8,7 @@ package tracing
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/cilium/tetragon/pkg/bpf"
@@ -159,4 +160,153 @@ func (s *SelectorsObj) Validate() error {
 		}
 	}
 	return errs
+}
+
+// HookFeatures holds the bpf features required by the selectors of a hook of
+// a tracing policy.
+type HookFeatures struct {
+	// Section is the section of the policy spec the hook is in, e.g.
+	// "kprobes".
+	Section string
+	// Index is the index of the hook in Section.
+	Index int
+	// Name identifies the hook in its section, e.g. the kprobe call.
+	Name string
+	// Selectors holds, for each selector of the hook, the features it
+	// requires. It is empty if the hook has no selectors.
+	Selectors [][]bpf.FeatureProbe
+}
+
+// policyHook is a hook of a tracing policy, with its selectors.
+type policyHook struct {
+	// Index is the index of the hook in its section of the policy spec.
+	Index int
+	// Name identifies the hook in its section, e.g. the kprobe call.
+	Name string
+	// Spec is the spec of the hook, e.g. a *v1alpha1.KProbeSpec.
+	Spec      any
+	Selectors []v1alpha1.KProbeSelector
+}
+
+// policyHooksFunc lists the hooks of a section of a policy spec, e.g. its
+// kprobes.
+type policyHooksFunc func(spec *v1alpha1.TracingPolicySpec) []policyHook
+
+type policyHooks struct {
+	section string
+	fn      policyHooksFunc
+}
+
+// policySections lists the sections of the policy spec with the functions
+// listing their hooks, in output order.
+var policySections = []policyHooks{
+	{sectionKprobes, kprobePolicyHooks},
+	{sectionFentries, fentryPolicyHooks},
+	{sectionTracepoints, tracepointPolicyHooks},
+	{sectionUprobes, uprobePolicyHooks},
+	{sectionUsdts, usdtPolicyHooks},
+	{sectionLsmHooks, lsmPolicyHooks},
+}
+
+// ParsePolicyFeatures returns, for each hook of the policy spec, the bpf
+// features required by its selectors, in policySections order. Selector
+// macros are expanded first, the spec is not modified.
+func ParsePolicyFeatures(spec *v1alpha1.TracingPolicySpec) ([]HookFeatures, error) {
+	var hooks []HookFeatures
+	for _, ph := range policySections {
+		for _, hook := range ph.fn(spec) {
+			sels := slices.Clone(hook.Selectors)
+			if err := appendMacrosSelectors(sels, spec.SelectorsMacros); err != nil {
+				return nil, fmt.Errorf("%s[%d]: append macros selectors: %w", ph.section, hook.Index, err)
+			}
+			obj := ParseSelectorsObj(ph.section, hook.Spec, sels)
+			hf := HookFeatures{
+				Section:   ph.section,
+				Index:     hook.Index,
+				Name:      hook.Name,
+				Selectors: make([][]bpf.FeatureProbe, len(sels)),
+			}
+			for i := range sels {
+				hf.Selectors[i] = obj.Features(i)
+			}
+			hooks = append(hooks, hf)
+		}
+	}
+	return hooks, nil
+}
+
+func kprobePolicyHooks(spec *v1alpha1.TracingPolicySpec) []policyHook {
+	var hooks []policyHook
+	for i := range spec.KProbes {
+		kp := &spec.KProbes[i]
+		hooks = append(hooks, policyHook{
+			Index: i, Name: kp.Call, Spec: kp,
+			Selectors: kp.Selectors,
+		})
+	}
+	return hooks
+}
+
+func fentryPolicyHooks(spec *v1alpha1.TracingPolicySpec) []policyHook {
+	var hooks []policyHook
+	for i := range spec.Fentries {
+		fe := &spec.Fentries[i]
+		hooks = append(hooks, policyHook{
+			Index: i, Name: fe.Call, Spec: fe,
+			Selectors: fe.Selectors,
+		})
+	}
+	return hooks
+}
+
+func tracepointPolicyHooks(spec *v1alpha1.TracingPolicySpec) []policyHook {
+	var hooks []policyHook
+	for i := range spec.Tracepoints {
+		tp := &spec.Tracepoints[i]
+		hooks = append(hooks, policyHook{
+			Index: i, Name: tp.Subsystem + "/" + tp.Event, Spec: tp,
+			Selectors: tp.Selectors,
+		})
+	}
+	return hooks
+}
+
+func uprobePolicyHooks(spec *v1alpha1.TracingPolicySpec) []policyHook {
+	var hooks []policyHook
+	for i := range spec.UProbes {
+		up := &spec.UProbes[i]
+		name := up.Path
+		if len(up.Symbols) > 0 {
+			name += " " + strings.Join(up.Symbols, ",")
+		}
+		hooks = append(hooks, policyHook{
+			Index: i, Name: name, Spec: up,
+			Selectors: up.Selectors,
+		})
+	}
+	return hooks
+}
+
+func usdtPolicyHooks(spec *v1alpha1.TracingPolicySpec) []policyHook {
+	var hooks []policyHook
+	for i := range spec.Usdts {
+		us := &spec.Usdts[i]
+		hooks = append(hooks, policyHook{
+			Index: i, Name: fmt.Sprintf("%s %s/%s", us.Path, us.Provider, us.Name), Spec: us,
+			Selectors: us.Selectors,
+		})
+	}
+	return hooks
+}
+
+func lsmPolicyHooks(spec *v1alpha1.TracingPolicySpec) []policyHook {
+	var hooks []policyHook
+	for i := range spec.LsmHooks {
+		lsm := &spec.LsmHooks[i]
+		hooks = append(hooks, policyHook{
+			Index: i, Name: lsm.Hook, Spec: lsm,
+			Selectors: lsm.Selectors,
+		})
+	}
+	return hooks
 }
