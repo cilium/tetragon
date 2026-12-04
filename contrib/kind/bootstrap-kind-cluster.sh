@@ -17,6 +17,7 @@ fi
 
 FORCE=0
 KIND_CONFIG="./contrib/kind/kind-config.yaml"
+KIND_IMAGE=""
 
 usage() {
 	echo "usage: bootstrap-kind-cluster.sh [OPTIONS]" 1>&2
@@ -24,6 +25,7 @@ usage() {
     echo "    -f,--force    force bootstrapping even if cluster already exists" 1>&2
     echo "       --cluster  override cluster name" 1>&2
     echo "       --config   path to kind config file (default: ./contrib/kind/kind-config.yaml)" 1>&2
+    echo "       --image    node image, e.g. kindest/node:v1.35.8 (default: the default of kind)" 1>&2
 }
 
 while [ $# -ge 1 ]; do
@@ -36,16 +38,27 @@ while [ $# -ge 1 ]; do
     elif [ "$1" == "--config" ]; then
         KIND_CONFIG="$2"
 		shift 2
+    elif [ "$1" == "--image" ]; then
+        KIND_IMAGE="$2"
+		shift 2
     else
         usage
         exit 1
 	fi
 done
 
+create_cluster() {
+    if [ -n "$KIND_IMAGE" ]; then
+        kind create cluster --name "$CLUSTER_NAME" --config "$KIND_CONFIG" --image "$KIND_IMAGE" "$@"
+    else
+        kind create cluster --name "$CLUSTER_NAME" --config "$KIND_CONFIG" "$@"
+    fi
+}
+
 bootstrap_cluster() {
     if ! kind get clusters | grep "$CLUSTER_NAME" &>/dev/null; then
         echo "Creating a new cluster \"$CLUSTER_NAME\"..." 1>&2
-        kind create cluster --name "$CLUSTER_NAME" --config "$KIND_CONFIG" --wait=2m
+        create_cluster --wait=2m
     else
         if [ "$FORCE" != 1 ]; then
             echo "Cluster already exists... Exiting... (Re-run with -f to force.)" 1>&2
@@ -53,7 +66,7 @@ bootstrap_cluster() {
         else
             echo "Recreating cluster..." 1>&2
             kind delete cluster --name "$CLUSTER_NAME"
-            kind create cluster --name "$CLUSTER_NAME" --config "$KIND_CONFIG" --wait=5m
+            create_cluster --wait=5m
         fi
     fi
 
