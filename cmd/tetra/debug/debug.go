@@ -10,6 +10,7 @@ import (
 
 	"github.com/cilium/tetragon/cmd/tetra/common"
 	"github.com/cilium/tetragon/cmd/tetra/cri"
+	"github.com/cilium/tetragon/cmd/tetra/glob"
 )
 
 func New() *cobra.Command {
@@ -23,5 +24,6 @@ func New() *cobra.Command {
 	cmd.AddCommand(NewProgsCmd())
 	cmd.AddCommand(NewEnableStatsCmd())
 	common.AddSubCommandIfNotNil(&cmd, cri.New())
+	cmd.AddCommand(glob.New())
 	return &cmd
 }
