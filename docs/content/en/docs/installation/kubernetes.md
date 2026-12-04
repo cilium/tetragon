@@ -9,6 +9,9 @@ The recommended way to deploy Tetragon on a Kubernetes cluster is to use the
 Helm chart with Helm 3. Tetragon uses the [helm.cilium.io](https://helm.cilium.io)
 repository to release the helm chart.
 
+Tetragon supports the same Kubernetes versions as upstream Kubernetes, see the
+[FAQ]({{< ref "/docs/installation/faq#which-kubernetes-versions-does-tetragon-support" >}}).
+
 ## Install
 
 To install the latest release of the Tetragon helm chart, use the following
