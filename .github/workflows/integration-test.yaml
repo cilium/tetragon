@@ -32,6 +32,12 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Tetragon supports the same Kubernetes versions as upstream Kubernetes.
+  # Set this to the oldest minor release that upstream still maintains, see
+  # https://kubernetes.io/releases/. This is updated by renovate bot.
+  MIN_K8S_NODE_IMAGE: kindest/node:v1.35.0@sha256:4613778f3cfcd10e615029370f5786704559103cf27bef934597ba562b269661
+
 jobs:
   commit-status-start:
     name: Commit Status Start
@@ -48,6 +54,12 @@ jobs:
     needs: commit-status-start
     runs-on: ubuntu-26.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # default: the default node image of kind
+        # minimum: MIN_K8S_NODE_IMAGE
+        k8s: [ default, minimum ]
     steps:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,9 +80,19 @@ jobs:
         # renovate: datasource=golang-version depName=go
         go-version: '1.27.4'
 
+    - name: Install Kind
+      uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      with:
+        install_only: true
+        # renovate: datasource=github-releases depName=kubernetes-sigs/kind
+        version: v0.33.0
+
     - name: Create a Kind cluster
+      env:
+        KIND_IMAGE: ${{ matrix.k8s == 'minimum' && env.MIN_K8S_NODE_IMAGE || '' }}
       run: |
         make kind
+        kubectl version
 
     - name: Pull Tetragon Images
       uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
@@ -88,7 +110,10 @@ jobs:
         helm upgrade --install tetragon ./install/kubernetes/tetragon -n kube-system \
           --set tetragonOperator.podInfo.enabled=true \
           --set tetragonOperator.image.override=${{ steps.vars.outputs.operatorImage }}
-        kubectl rollout status -n kube-system deployment/tetragon-operator
+        # The operator registers the CRDs at startup and exits if the API
+        # server rejects them, so this fails on Kubernetes versions that
+        # cannot run the CRDs.
+        kubectl rollout status -n kube-system deployment/tetragon-operator --timeout=5m
         go test --tags=integration -v ./operator/... ./pkg/manager/... ./pkg/sensors/exec/procevents/... ./pkg/watcher/crdwatcher/...
 
   post-job-results:
