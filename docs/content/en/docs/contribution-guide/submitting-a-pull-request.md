@@ -20,6 +20,11 @@ Save your changes in one or more commits.  If you are not comfortable
 with Git yet (in particular with `git rebase`), refer to the
 [GitHub documentation](https://docs.github.com/en/get-started/using-git/using-git-rebase-on-the-command-line).
 
+Unless trivial, please separate the various areas a pull request touches into
+separate commits. For example, separate the feature, test and documentation
+changes into separate commits, as long as it doesn't break bisectability. This
+is mostly to make reviews easier.
+
 {{< caution >}}
 Commits should separate logical chunks of code and not represent a
 chronological list of changes. Each commit should compiles and is
