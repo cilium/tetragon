@@ -32,10 +32,10 @@ the visualization.
 
 Examples:
   # Print an FSM for a single pattern
-  tetra glob dump-fsm "aaa*"
+  tetra debug glob dump-fsm "aaa*"
 
   # Print an FSM for multiple pattern (more than 2 is also supported)
-  tetra glob dump-fsm "aaa?" "aab?"`,
+  tetra debug glob dump-fsm "aaa?" "aab?"`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			allPatterns := map[string][]int32{}
