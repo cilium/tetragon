@@ -26,6 +26,18 @@ functionality on arm64, we recommend using kernel 5.10 or later.
 Note that Tetragon needs [BTF support]({{< ref "/docs/installation/faq#tetragon-failed-to-start-complaining-about-a-missing-btf-file">}})
 which might take some work on older kernels.
 
+### Which Kubernetes versions does Tetragon support?
+
+Tetragon supports the same Kubernetes versions as upstream Kubernetes, which
+maintains the three most recent minor releases. See
+[Kubernetes Releases](https://kubernetes.io/releases/) for the current list.
+
+CI installs Tetragon on the oldest Kubernetes version that upstream maintains
+and on the default Kubernetes version of the current kind release, see
+[this test workflow](https://github.com/cilium/tetragon/actions/workflows/integration-test.yaml)
+for up to date information. Kubernetes versions that upstream no longer
+maintains are not tested and might not work.
+
 ### What are the Linux kernel configuration options needed to run Tetragon?
 
 Tetragon requires specific kernel configuration options to function properly.
