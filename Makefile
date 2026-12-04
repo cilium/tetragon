@@ -432,12 +432,14 @@ endif
 
 
 KIND_CONFIG ?= contrib/kind/kind-config.yaml
+KIND_IMAGE ?=
 
 ## kind: ## Create a kind cluster for Tetragon development.
 ## kind KIND_CONFIG=custom-config.yaml: ## Create a kind cluster using a custom kind config file.
+## kind KIND_IMAGE=kindest/node:v1.35.8: ## Create a kind cluster running a specific Kubernetes version.
 .PHONY: kind
 kind: ## Create a kind cluster for Tetragon development.
-	./contrib/kind/bootstrap-kind-cluster.sh --config $(KIND_CONFIG)
+	./contrib/kind/bootstrap-kind-cluster.sh --config $(KIND_CONFIG) $(if $(KIND_IMAGE),--image $(KIND_IMAGE))
 
 KIND_BUILD_IMAGES ?= 1
 VALUES ?=
