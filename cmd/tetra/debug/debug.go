@@ -7,6 +7,9 @@ package debug
 
 import (
 	"github.com/spf13/cobra"
+
+	"github.com/cilium/tetragon/cmd/tetra/common"
+	"github.com/cilium/tetragon/cmd/tetra/cri"
 )
 
 func New() *cobra.Command {
@@ -19,5 +22,6 @@ func New() *cobra.Command {
 	cmd.AddCommand(NewDumpCommand())
 	cmd.AddCommand(NewProgsCmd())
 	cmd.AddCommand(NewEnableStatsCmd())
+	common.AddSubCommandIfNotNil(&cmd, cri.New())
 	return &cmd
 }
