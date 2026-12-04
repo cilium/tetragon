@@ -15,9 +15,8 @@ import (
 
 func New() *cobra.Command {
 	cmd := cobra.Command{
-		Use:    "debug",
-		Short:  "Tools to debug tetragon",
-		Hidden: true,
+		Use:   "debug",
+		Short: "Tools to debug tetragon",
 	}
 	cmd.AddCommand(NewMapCmd())
 	cmd.AddCommand(NewDumpCommand())
