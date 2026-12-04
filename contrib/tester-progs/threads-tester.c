@@ -14,7 +14,6 @@
 #include <string.h>
 #include <unistd.h>
 #include <pthread.h>
-#include <sys/capability.h>
 #include <sys/types.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
