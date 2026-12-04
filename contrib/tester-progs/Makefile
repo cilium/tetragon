@@ -70,10 +70,10 @@ bench-reader: bench-reader.c
 	$(GCC) -Wall $< -o $@ -lpthread
 
 threads-tester: threads-tester.c
-	$(GCC) -Wall -fno-inline $< -o $@ -lcap -lpthread
+	$(GCC) -Wall -fno-inline $< -o $@ -lpthread
 
 threads-exit: threads-exit.c
-	$(GCC) -Wall -fno-inline $< -o $@ -lcap -lpthread
+	$(GCC) -Wall -fno-inline $< -o $@ -lpthread
 
 capabilities-tester: capabilities-tester.c
 	$(GCC) -Wall $< -o $@ -lcap
