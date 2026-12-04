@@ -457,7 +457,7 @@ func createGenericLsmSensor(
 		if err := appendMacrosSelectors(hook.Selectors, spec.SelectorsMacros); err != nil {
 			return nil, fmt.Errorf("append macros selectors: %w", err)
 		}
-		if err := validateSubStringSelectorFeatures(hook.Selectors); err != nil {
+		if err := ParseSelectorsObj(sectionLsmHooks, &hook, hook.Selectors).Validate(); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 

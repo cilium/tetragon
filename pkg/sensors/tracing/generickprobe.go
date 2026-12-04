@@ -346,8 +346,9 @@ func validateOverride(
 ) error {
 	isSecurityFunc := strings.HasPrefix(funcName, "security_")
 
+	// Required bpf features (fmod_ret for security_ hooks, bpf_override_return
+	// for syscalls) are validated by SelectorsObj.Validate.
 	if isSecurityFunc {
-		// LSM functions
 		// fmod_ret only skips the function when the program returns non-zero,
 		// so an argError of 0 would let the function run as if not overridden.
 		for i, selector := range f.Selectors {
@@ -358,18 +359,10 @@ func validateOverride(
 			}
 		}
 
-		if !bpf.HasModifyReturn() {
-			return errors.New("override action not supported on security_ hooks, fmod_ret not available")
-		}
-
 		if useMulti {
 			return fmt.Errorf("can't override '%s' function with kprobe_multi, use --%s option", funcName, option.KeyDisableKprobeMulti)
 		}
-	} else if f.Syscall {
-		if !bpf.HasOverrideHelper() {
-			return errors.New("override action not supported on syscalls, bpf_override_return helper not available")
-		}
-	} else {
+	} else if !f.Syscall {
 		return errors.New("override action can be used only with syscalls and security_ hooks")
 	}
 
@@ -633,10 +626,11 @@ func createGenericKprobeSensor(
 		if isFentry(typ) && selectors.HasEnforcementAction(kprobes[i].Selectors) {
 			return nil, ErrFentryEnforcement
 		}
-		if err := validateSubStringSelectorFeatures(kprobes[i].Selectors); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
+		section := sectionKprobes
+		if fentry {
+			section = sectionFentries
 		}
-		if err := validateSignalActions(kprobes[i].Selectors); err != nil {
+		if err := ParseSelectorsObj(section, &kprobes[i], kprobes[i].Selectors).Validate(); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 		if err := validateReturnArgsActions(kprobes[i].Selectors); err != nil {

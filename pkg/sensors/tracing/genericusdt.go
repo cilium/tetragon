@@ -180,7 +180,7 @@ func createGenericUsdtSensor(
 		if err = appendMacrosSelectors(usdt.Selectors, spec.SelectorsMacros); err != nil {
 			return nil, fmt.Errorf("append macros selectors: %w", err)
 		}
-		if err = validateSubStringSelectorFeatures(usdt.Selectors); err != nil {
+		if err = ParseSelectorsObj(sectionUsdts, &usdt, usdt.Selectors).Validate(); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 		if err = validateNoReturnSelectors(usdt.Selectors, "usdts"); err != nil {

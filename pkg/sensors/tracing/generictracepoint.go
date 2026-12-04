@@ -613,10 +613,7 @@ func createGenericTracepointSensor(
 		if err := appendMacrosSelectors(tp.Spec.Selectors, spec.SelectorsMacros); err != nil {
 			return nil, fmt.Errorf("append macros selectors: %w", err)
 		}
-		if err := validateSubStringSelectorFeatures(tp.Spec.Selectors); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
-		}
-		if err := validateSignalActions(tp.Spec.Selectors); err != nil {
+		if err := ParseSelectorsObj(sectionTracepoints, tp.Spec, tp.Spec.Selectors).Validate(); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 		if err := validateNoReturnSelectors(tp.Spec.Selectors, "tracepoints"); err != nil {

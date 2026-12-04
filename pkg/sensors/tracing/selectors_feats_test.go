@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright Authors of Tetragon
+
+//go:build !windows
+
+package tracing
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/cilium/tetragon/pkg/bpf"
+	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
+)
+
+func TestParseSelectorsObjFeatures(t *testing.T) {
+	override := v1alpha1.KProbeSelector{
+		MatchActions: []v1alpha1.ActionSelector{{Action: "Override", ArgError: -1}},
+	}
+	soDynamicOverride := v1alpha1.KProbeSelector{
+		MatchActions: []v1alpha1.ActionSelector{{Action: "Override", SoPath: "/lib/libfoo.so", ArgNewSymbol: "foo"}},
+	}
+	returnOverride := v1alpha1.KProbeSelector{
+		MatchReturnActions: []v1alpha1.ActionSelector{{Action: "Override"}},
+	}
+	set := v1alpha1.KProbeSelector{
+		MatchActions: []v1alpha1.ActionSelector{{Action: "Set", ArgIndex: 0, ArgValue: 1}},
+	}
+	sigkill := v1alpha1.KProbeSelector{
+		MatchActions: []v1alpha1.ActionSelector{{Action: "Sigkill"}},
+	}
+	returnSignal := v1alpha1.KProbeSelector{
+		MatchReturnActions: []v1alpha1.ActionSelector{{Action: "Signal", ArgSig: 9}},
+	}
+	substring := v1alpha1.KProbeSelector{
+		MatchArgs:       []v1alpha1.ArgSelector{{Operator: "SubString"}},
+		MatchReturnArgs: []v1alpha1.ArgSelector{{Operator: "SubStringIgnCase"}},
+	}
+	post := v1alpha1.KProbeSelector{
+		MatchActions: []v1alpha1.ActionSelector{{Action: "Post"}},
+	}
+
+	kprobe := &v1alpha1.KProbeSpec{Call: "dentry_open"}
+	syscall := &v1alpha1.KProbeSpec{Call: "sys_execve", Syscall: true}
+	security := &v1alpha1.KProbeSpec{Call: "security_bprm_check"}
+	// security_ takes precedence, like in validateOverride
+	securitySyscall := &v1alpha1.KProbeSpec{Call: "security_bprm_check", Syscall: true}
+	tracepoint := &v1alpha1.TracepointSpec{Subsystem: "raw_syscalls", Event: "sys_enter"}
+	uprobe := &v1alpha1.UProbeSpec{Path: "/bin/true"}
+	usdt := &v1alpha1.UsdtSpec{Path: "/bin/true"}
+	lsm := &v1alpha1.LsmHookSpec{Hook: "file_open"}
+
+	tests := []struct {
+		name    string
+		section string
+		spec    any
+		sel     v1alpha1.KProbeSelector
+		want    []string
+	}{
+		{"no requirements", sectionKprobes, kprobe, post, nil},
+		{"substring", sectionTracepoints, tracepoint, substring, []string{"bpf_strnstr", "bpf_strncasestr"}},
+		{"sigkill", sectionLsmHooks, lsm, sigkill, []string{largeProgsEnabledProbe, bpf.SignalHelperProbe}},
+		{"return signal", sectionUsdts, usdt, returnSignal, []string{largeProgsEnabledProbe, bpf.SignalHelperProbe}},
+		{"override on syscall kprobe", sectionKprobes, syscall, override, []string{bpf.OverrideReturnProbe}},
+		{"override on security kprobe", sectionKprobes, security, override, []string{bpf.FmodRetProbe}},
+		{"override on security syscall kprobe", sectionKprobes, securitySyscall, override, []string{bpf.FmodRetProbe}},
+		{"override on plain kprobe", sectionKprobes, kprobe, override, nil},
+		// the kprobe rules don't apply to fentries
+		{"override on security fentry", sectionFentries, security, override, nil},
+		{"override on uprobe", sectionUprobes, uprobe, override, []string{bpf.UprobeRegsChangeProbe}},
+		{"return override on uprobe", sectionUprobes, uprobe, returnOverride, []string{bpf.UprobeRegsChangeProbe}},
+		{"set on uprobe", sectionUprobes, uprobe, set, []string{bpf.UprobeRegsChangeProbe}},
+		{"set on usdt", sectionUsdts, usdt, set, nil},
+		{"sopath override on uprobe", sectionUprobes, uprobe, soDynamicOverride,
+			[]string{bpf.UprobeRegsChangeProbe, bpf.ProbeWriteUserProbe, "bpf_iter_task_vma_new"}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// put a selector without requirements first to check indexing
+			obj := ParseSelectorsObj(test.section, test.spec, []v1alpha1.KProbeSelector{post, test.sel})
+			require.Empty(t, obj.Features(0))
+
+			var got []string
+			for _, feat := range obj.Features(1) {
+				got = append(got, feat.Name)
+			}
+			require.Equal(t, test.want, got)
+		})
+	}
+}

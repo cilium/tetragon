@@ -6,6 +6,8 @@
 package tracing
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/cilium/tetragon/pkg/bpf"
@@ -14,12 +16,16 @@ import (
 	"github.com/cilium/tetragon/pkg/selectors"
 )
 
-// Sections of the policy spec. Some selector requirements depend on the
+// The sections of the policy spec. Some selector requirements depend on the
 // section of the hook the selectors are attached to, e.g. the Override action
 // needs uprobe regs change support on uprobes.
 const (
-	sectionKprobes = "kprobes"
-	sectionUprobes = "uprobes"
+	sectionKprobes     = "kprobes"
+	sectionFentries    = "fentries"
+	sectionTracepoints = "tracepoints"
+	sectionUprobes     = "uprobes"
+	sectionUsdts       = "usdts"
+	sectionLsmHooks    = "lsmhooks"
 )
 
 // isSecurityKprobe reports whether spec is a kprobe on a security_ function,
@@ -80,7 +86,7 @@ func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []
 
 	sels := []v1alpha1.KProbeSelector{*sel}
 
-	// SubString operators, see validateSubStringSelectorFeatures
+	// SubString operators
 	if selectors.HasOperator(sels, selectors.SelectorOpSubString) {
 		add(kfuncFeatureProbe("bpf_strnstr"))
 	}
@@ -88,7 +94,8 @@ func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []
 		add(kfuncFeatureProbe("bpf_strncasestr"))
 	}
 
-	// Sigkill and Signal actions, see validateSignalActions
+	// Sigkill and Signal actions. The small BPF programs don't send signals
+	// at all, so these actions would silently do nothing.
 	if selectors.HasSignalAction(sels) {
 		add(largeProgsEnabledFeature)
 		add(bpf.SignalHelperFeature)
@@ -97,7 +104,6 @@ func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []
 	hasOverride := selectors.HasOverride(sels)
 	switch section {
 	case sectionKprobes:
-		// see validateOverride
 		if hasOverride && isSyscallKprobe(spec) {
 			add(bpf.OverrideReturnFeature)
 		}
@@ -105,7 +111,7 @@ func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []
 			add(bpf.FmodRetFeature)
 		}
 	case sectionUprobes:
-		// see validateUprobeFeatures
+		// see setUprobeFeatures
 		if hasOverride || selectors.HasReturnOverride(sels) || selectors.HasSet(sels) {
 			add(bpf.UprobeRegsChangeFeature)
 		}
@@ -134,4 +140,23 @@ func ParseSelectorsObj(section string, spec any, selectorSpecs []v1alpha1.KProbe
 
 func (s *SelectorsObj) Features(idx int) []bpf.FeatureProbe {
 	return s.features[idx]
+}
+
+// Validate checks that every bpf feature required by the selectors is
+// available, and returns an error listing the missing ones for each selector.
+func (s *SelectorsObj) Validate() error {
+	var errs error
+	for idx := range s.spec {
+		var missing []string
+		for _, feat := range s.Features(idx) {
+			if !feat.Fn() {
+				missing = append(missing, feat.Name)
+			}
+		}
+		if len(missing) > 0 {
+			errs = errors.Join(errs, fmt.Errorf("selectors[%d]: missing kernel support for required bpf features: %s",
+				idx, strings.Join(missing, ", ")))
+		}
+	}
+	return errs
 }
