@@ -11,6 +11,9 @@
   "allowShellExecutorForPostUpgradeCommands": true,
   "allowedCommands": [
     "^/tmp/install-buildx$",
+    // the docker CLI is not part of the renovate image since Renovate 45, see:
+    // https://github.com/renovatebot/renovate/discussions/48431
+    "^install-tool docker$",
     "^make protogen$",
     "^make crds$",
     "^make vendor$",
@@ -211,7 +214,7 @@
         "gomodUpdateImportPaths",
       ],
       "postUpgradeTasks": {
-        "commands": ["/tmp/install-buildx", "make vendor", "make protogen", "make crds", "make gen-docs-references"],
+        "commands": ["install-tool docker", "/tmp/install-buildx", "make vendor", "make protogen", "make crds", "make gen-docs-references"],
         "fileFilters": ["**/**"],
         "executionMode": "branch"
       }
@@ -238,7 +241,7 @@
         // We need to trigger a golang install manually here because in some
         // cases it might not be preinstalled, see:
         // https://github.com/renovatebot/renovate/discussions/23485
-        "commands": ["make vendor", "make gen-docs-references"],
+        "commands": ["install-tool docker", "make vendor", "make gen-docs-references"],
         "fileFilters": ["**/**"],
         "executionMode": "branch",
         "installTools": {
@@ -262,7 +265,7 @@
         // We need to trigger a golang install manually here because in some
         // cases it might not be preinstalled, see:
         // https://github.com/renovatebot/renovate/discussions/23485
-        "commands": ["make vendor", "make gen-docs-references"],
+        "commands": ["install-tool docker", "make vendor", "make gen-docs-references"],
         "fileFilters": ["**/**"],
         "executionMode": "branch",
         "installTools": {
@@ -289,7 +292,7 @@
       ],
       // Generate files for the Helm chart
       "postUpgradeTasks": {
-        "commands": ["make -C install/kubernetes"],
+        "commands": ["install-tool docker", "make -C install/kubernetes"],
         "fileFilters": ["**/**"],
         "executionMode": "branch"
       }
