@@ -70,22 +70,22 @@ bench-reader: bench-reader.c
 	$(GCC) -Wall $< -o $@ -lpthread
 
 threads-tester: threads-tester.c
-	$(GCC) -Wall -fno-inline $< -o $@ -lcap -lpthread
+	$(GCC) -Wall -fno-inline $< -o $@ -lpthread
 
 threads-exit: threads-exit.c
-	$(GCC) -Wall -fno-inline $< -o $@ -lcap -lpthread
+	$(GCC) -Wall -fno-inline $< -o $@ -lpthread
 
 capabilities-tester: capabilities-tester.c
-	$(GCC) -Wall $< -o $@ -lcap
+	$(GCC) -Wall $< -o $@ -lcap $(EXTRA_BUILD_FLAGS)
 
 change-capabilities: change-capabilities.c
-	$(GCC) -Wall $< -o $@ -lcap
+	$(GCC) -Wall $< -o $@ -lcap $(EXTRA_BUILD_FLAGS)
 
 exit-tester: exit-tester.c
 	$(GCC) -Wall $< -o $@ -lpthread
 
 sigkill-unprivileged-user-ns-tester: sigkill-unprivileged-user-ns-tester.c
-	$(GCC) -Wall $< -o $@ -lcap
+	$(GCC) -Wall $< -o $@ -lcap $(EXTRA_BUILD_FLAGS)
 
 nop: nop.c
 	$(GCC) -Wall $< -o $@ -lpthread
@@ -130,7 +130,7 @@ uprobe-test-2: uprobe-test-1
 	cp uprobe-test-1 uprobe-test-2
 
 capabilities-gained: capabilities-gained.c
-	$(GCC) -Wall $< -o $@ -lcap
+	$(GCC) -Wall $< -o $@ -lcap $(EXTRA_BUILD_FLAGS)
 
 usdt: usdt.c
 	$(GCC) -Wall $< -o $@
