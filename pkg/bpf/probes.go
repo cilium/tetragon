@@ -29,4 +29,5 @@ const (
 	CopyFromUserStr                        = "copy_from_user_str"
 	KtimeGetBootNsProbe                    = "ktime_get_boot_ns"
 	TaskStorageGet                         = "task_storage_get"
+	TaskIterAllProcs                       = "task_iter_all_procs"
 )
