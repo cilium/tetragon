@@ -267,7 +267,7 @@ func createMultiKprobeSensor(polInfo *policyInfo, multiIDs []idtable.EntryID, ha
 	maps = append(maps, polInfo.policyConfMap(load), polInfo.selectorStatsMap(load))
 
 	if len(polInfo.stateIDs) != 0 {
-		maps = append(maps, polInfo.policyStateMap(load))
+		maps = append(maps, polInfo.policyStateMaps(load)...)
 	}
 
 	if len(multiRetIDs) != 0 {
@@ -313,7 +313,7 @@ func createMultiKprobeSensor(polInfo *policyInfo, multiIDs []idtable.EntryID, ha
 		retFilterMap.SetMaxEntries(len(multiRetIDs))
 
 		if len(polInfo.stateIDs) != 0 {
-			maps = append(maps, polInfo.policyStateMap(loadret))
+			maps = append(maps, polInfo.policyStateMaps(loadret)...)
 		}
 	}
 
@@ -510,7 +510,7 @@ type addKprobeIn struct {
 	customHandler eventhandler.Handler
 	selMaps       *selectors.KernelSelectorMaps
 	celExprs      *selectors.CelExprFunctions
-	stateIDs      map[string]uint32
+	stateIDs      map[string]selectors.StateInfo
 	selStatsBase  uint32
 }
 
@@ -1146,7 +1146,7 @@ func createKprobeSensorFromEntry(polInfo *policyInfo, kprobeEntry *genericKprobe
 
 	maps = append(maps, polInfo.policyConfMap(load), polInfo.selectorStatsMap(load))
 	if len(polInfo.stateIDs) != 0 {
-		maps = append(maps, polInfo.policyStateMap(load))
+		maps = append(maps, polInfo.policyStateMaps(load)...)
 	}
 
 	if kprobeEntry.loadArgs.retprobe {
@@ -1218,7 +1218,7 @@ func createKprobeSensorFromEntry(polInfo *policyInfo, kprobeEntry *genericKprobe
 		}
 
 		if len(polInfo.stateIDs) != 0 {
-			maps = append(maps, polInfo.policyStateMap(loadret))
+			maps = append(maps, polInfo.policyStateMaps(loadret)...)
 		}
 	}
 
