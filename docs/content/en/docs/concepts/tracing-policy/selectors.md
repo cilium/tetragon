@@ -1463,6 +1463,10 @@ actions by the same thread will be rate limited. This can be expanded to all
 threads for a process by specifying a rateLimitScope with value "process"; or
 can be expanded to all processes by specifying the same with the value "global".
 
+`rateLimit` also works for `Post` in `matchReturnActions`. There, an event is
+only a repeat if both the inspected arguments and the return value (its first
+40 bytes) are the same.
+
 #### Stack traces
 
 For kprobes, the `Post` action can include the `kernelStackTrace` and
@@ -1735,7 +1739,6 @@ generate any event about that.
 
 ```yaml
 - call: "sys_openat"
-  return: true
   syscall: true
   args:
   - index: 0
@@ -1743,9 +1746,6 @@ generate any event about that.
   - index: 1
     type: "string"
   - index: 2
-    type: "int"
-  returnArg:
-    index: 0
     type: "int"
   selectors:
   - matchPIDs:
@@ -2486,19 +2486,17 @@ When a hook has a return probe, each selector's filters are checked at two
 points: its entry filters (such as `matchArgs` or `matchBinaries`) when the
 function is called, and its `matchReturnArgs` when the function returns.
 
-- `matchActions` run when the function is called, for the first selector whose
-  entry filters match. The return value is not known yet, so a hook can't
-  combine `matchActions` with `matchReturnArgs`, even in different selectors:
-  whether a selector with `matchReturnArgs` is the first match is only known
-  when the function returns. Use `matchReturnActions` for actions that depend
-  on the return value.
 - `matchReturnActions` run when the function returns, for the first selector
   whose entry filters and `matchReturnArgs` all match. A selector whose entry
   filters did not match is never used on return.
+- `matchActions` can't be used with `return: true`. They would run when the
+  function is called, before the return value is known and before the return
+  selectors are evaluated. Use `matchReturnActions` instead, or remove
+  `return: true` if the actions don't need the return value.
 
 A kprobe or fentry `Override` in `matchReturnActions` is rejected: the return
 probe runs after the function has already returned, so it can't be overridden.
-Use `Override` in `matchActions` instead.
+Use `Override` in `matchActions` instead, on a hook without `return: true`.
 
 A uprobe `Override` in `matchReturnActions` replaces the return value with
 `argError` after the return filters match. It preserves the caller's instruction
@@ -2521,7 +2519,3 @@ selectors:
   - action: Override
     argError: 0
 ```
-
-A uprobe `Override` in `matchActions` can't be used with `return: true`. It
-skips the rest of the function, so the return probe never runs and no event is
-posted. Use `Override` in `matchReturnActions` instead.
