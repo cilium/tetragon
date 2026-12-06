@@ -163,7 +163,7 @@ Helm chart for Tetragon
 | tetragon.securityContext.capabilities.add[4] | string | `"SYSLOG"` |  |
 | tetragon.securityContext.capabilities.drop[0] | string | `"ALL"` |  |
 | tetragon.securityContext.privileged | bool | `false` |  |
-| tetragon.startupProbe | object | `{}` | Overrides the default startupProbe for the tetragon container. |
+| tetragon.startupProbe | object | `{}` | Overrides the default startupProbe for the tetragon container. The default allows the agent up to 10 minutes (60 failures, 10s apart) to load its BPF programs before the kubelet restarts it. |
 | tetragon.usePerfRingBuffer | bool | `false` |  |
 | tetragonOperator.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"tetragon-operator"` |  |
 | tetragonOperator.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
