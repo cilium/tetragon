@@ -24,6 +24,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	FineGuidanceSensors_GetEvents_FullMethodName              = "/tetragon.FineGuidanceSensors/GetEvents"
 	FineGuidanceSensors_GetHealth_FullMethodName              = "/tetragon.FineGuidanceSensors/GetHealth"
+	FineGuidanceSensors_AddUpatch_FullMethodName              = "/tetragon.FineGuidanceSensors/AddUpatch"
 	FineGuidanceSensors_AddTracingPolicy_FullMethodName       = "/tetragon.FineGuidanceSensors/AddTracingPolicy"
 	FineGuidanceSensors_DeleteTracingPolicy_FullMethodName    = "/tetragon.FineGuidanceSensors/DeleteTracingPolicy"
 	FineGuidanceSensors_ListTracingPolicies_FullMethodName    = "/tetragon.FineGuidanceSensors/ListTracingPolicies"
@@ -48,6 +49,7 @@ const (
 type FineGuidanceSensorsClient interface {
 	GetEvents(ctx context.Context, in *GetEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GetEventsResponse], error)
 	GetHealth(ctx context.Context, in *GetHealthStatusRequest, opts ...grpc.CallOption) (*GetHealthStatusResponse, error)
+	AddUpatch(ctx context.Context, in *AddUpatchRequest, opts ...grpc.CallOption) (*AddUpatchResponse, error)
 	AddTracingPolicy(ctx context.Context, in *AddTracingPolicyRequest, opts ...grpc.CallOption) (*AddTracingPolicyResponse, error)
 	DeleteTracingPolicy(ctx context.Context, in *DeleteTracingPolicyRequest, opts ...grpc.CallOption) (*DeleteTracingPolicyResponse, error)
 	ListTracingPolicies(ctx context.Context, in *ListTracingPoliciesRequest, opts ...grpc.CallOption) (*ListTracingPoliciesResponse, error)
@@ -110,6 +112,16 @@ func (c *fineGuidanceSensorsClient) GetHealth(ctx context.Context, in *GetHealth
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetHealthStatusResponse)
 	err := c.cc.Invoke(ctx, FineGuidanceSensors_GetHealth_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *fineGuidanceSensorsClient) AddUpatch(ctx context.Context, in *AddUpatchRequest, opts ...grpc.CallOption) (*AddUpatchResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AddUpatchResponse)
+	err := c.cc.Invoke(ctx, FineGuidanceSensors_AddUpatch_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -288,6 +300,7 @@ func (c *fineGuidanceSensorsClient) SetDebug(ctx context.Context, in *SetDebugRe
 type FineGuidanceSensorsServer interface {
 	GetEvents(*GetEventsRequest, grpc.ServerStreamingServer[GetEventsResponse]) error
 	GetHealth(context.Context, *GetHealthStatusRequest) (*GetHealthStatusResponse, error)
+	AddUpatch(context.Context, *AddUpatchRequest) (*AddUpatchResponse, error)
 	AddTracingPolicy(context.Context, *AddTracingPolicyRequest) (*AddTracingPolicyResponse, error)
 	DeleteTracingPolicy(context.Context, *DeleteTracingPolicyRequest) (*DeleteTracingPolicyResponse, error)
 	ListTracingPolicies(context.Context, *ListTracingPoliciesRequest) (*ListTracingPoliciesResponse, error)
@@ -332,6 +345,9 @@ func (UnimplementedFineGuidanceSensorsServer) GetEvents(*GetEventsRequest, grpc.
 }
 func (UnimplementedFineGuidanceSensorsServer) GetHealth(context.Context, *GetHealthStatusRequest) (*GetHealthStatusResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetHealth not implemented")
+}
+func (UnimplementedFineGuidanceSensorsServer) AddUpatch(context.Context, *AddUpatchRequest) (*AddUpatchResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method AddUpatch not implemented")
 }
 func (UnimplementedFineGuidanceSensorsServer) AddTracingPolicy(context.Context, *AddTracingPolicyRequest) (*AddTracingPolicyResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method AddTracingPolicy not implemented")
@@ -427,6 +443,24 @@ func _FineGuidanceSensors_GetHealth_Handler(srv interface{}, ctx context.Context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(FineGuidanceSensorsServer).GetHealth(ctx, req.(*GetHealthStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _FineGuidanceSensors_AddUpatch_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AddUpatchRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FineGuidanceSensorsServer).AddUpatch(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FineGuidanceSensors_AddUpatch_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FineGuidanceSensorsServer).AddUpatch(ctx, req.(*AddUpatchRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -729,6 +763,10 @@ var FineGuidanceSensors_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetHealth",
 			Handler:    _FineGuidanceSensors_GetHealth_Handler,
+		},
+		{
+			MethodName: "AddUpatch",
+			Handler:    _FineGuidanceSensors_AddUpatch_Handler,
 		},
 		{
 			MethodName: "AddTracingPolicy",
