@@ -113,7 +113,7 @@ type MultiUprobeAttachData struct {
 
 // Program reprents a BPF program.
 type Program struct {
-	// Name is the name of the BPF object file.
+	// Name identifies the BPF object, usually by its file path.
 	Name string
 	// Attach is the attachment point, e.g. the kernel function.
 	Attach string

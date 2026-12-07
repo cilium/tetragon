@@ -64,9 +64,13 @@ func (s *Sensor) loadMap(bpfDir string, loaderCache *loaderCache, m *program.Map
 		return nil
 	}
 
-	spec, err := loaderCache.loadCollectionSpec(m.Prog.Name)
-	if err != nil {
-		return fmt.Errorf("failed to open collection '%s': %w", m.Prog.Name, err)
+	spec := s.collectionSpec
+	if spec == nil {
+		var err error
+		spec, err = loaderCache.loadCollectionSpec(m.Prog.Name)
+		if err != nil {
+			return fmt.Errorf("failed to open collection '%s': %w", m.Prog.Name, err)
+		}
 	}
 	mapSpec, ok := spec.Maps[m.Name]
 	if !ok {
@@ -188,11 +192,12 @@ func (s *Sensor) loadInstance(bpfDir string, load *program.Program, version, ver
 		// Registered probes need extra setup
 		version = kernels.FixKernelVersion(version)
 		return probe.LoadProbe(LoadProbeArgs{
-			BPFDir:  bpfDir,
-			Load:    load,
-			Version: version,
-			Verbose: verbose,
-			Maps:    s.Maps,
+			BPFDir:         bpfDir,
+			Load:           load,
+			Version:        version,
+			Verbose:        verbose,
+			Maps:           s.Maps,
+			CollectionSpec: s.collectionSpec,
 		})
 	}
 

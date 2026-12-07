@@ -264,6 +264,9 @@ func (s *Sensor) findProgram(p *program.Program) error {
 
 // FindPrograms finds all the BPF programs in the sensor on the filesytem.
 func (s *Sensor) FindPrograms() error {
+	if s.collectionSpec != nil {
+		return nil
+	}
 	for _, p := range s.Progs {
 		if err := s.findProgram(p); err != nil {
 			return err
