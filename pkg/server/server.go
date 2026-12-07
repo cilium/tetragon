@@ -12,6 +12,9 @@ import (
 	"sync"
 	"uuid"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/cilium/tetragon/api/v1/tetragon"
 	pkgEvent "github.com/cilium/tetragon/pkg/event"
 	"github.com/cilium/tetragon/pkg/fieldfilters"
@@ -41,6 +44,7 @@ type Notifier interface {
 }
 
 type observer interface {
+	AddUpatch(ctx context.Context, name string, elf []byte) error
 	// AddTracingPolicy will add a new tracing policy.
 	AddTracingPolicy(ctx context.Context, policy tracingpolicy.TracingPolicy) error
 	// DeleteTracingPolicy deletes a tracing policy that was added with
@@ -237,6 +241,20 @@ func (gtp *GRPCTracingPolicy) TpDomain() string {
 		return GrpcDomain
 	}
 	return gtp.Domain
+}
+
+func (s *Server) AddUpatch(ctx context.Context, req *tetragon.AddUpatchRequest) (*tetragon.AddUpatchResponse, error) {
+	elf := req.GetElf()
+	if len(elf) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "ELF payload is required")
+	}
+	if err := s.observer.AddUpatch(ctx, req.GetName(), elf); err != nil {
+		if errors.Is(err, errors.ErrUnsupported) {
+			return nil, status.Error(codes.Unimplemented, "upatch loading is unsupported")
+		}
+		return nil, status.Errorf(codes.Internal, "add upatch: %v", err)
+	}
+	return &tetragon.AddUpatchResponse{}, nil
 }
 
 func (s *Server) AddTracingPolicy(ctx context.Context, req *tetragon.AddTracingPolicyRequest) (*tetragon.AddTracingPolicyResponse, error) {

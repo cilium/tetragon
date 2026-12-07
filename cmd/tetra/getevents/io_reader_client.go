@@ -63,6 +63,10 @@ func (i *ioReaderClient) GetHealth(_ context.Context, _ *tetragon.GetHealthStatu
 	panic("stub")
 }
 
+func (i *ioReaderClient) AddUpatch(_ context.Context, _ *tetragon.AddUpatchRequest, _ ...grpc.CallOption) (*tetragon.AddUpatchResponse, error) {
+	panic("stub")
+}
+
 func (i *ioReaderClient) AddTracingPolicy(_ context.Context, _ *tetragon.AddTracingPolicyRequest, _ ...grpc.CallOption) (*tetragon.AddTracingPolicyResponse, error) {
 	panic("stub")
 }
