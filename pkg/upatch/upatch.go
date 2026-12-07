@@ -144,3 +144,30 @@ func (u *Upatch) Header() Header {
 func (u *Upatch) Close() error {
 	return u.file.Close()
 }
+
+// ReadELF reads the BPF ELF payload described by the header.
+func (u *Upatch) ReadELF() ([]byte, error) {
+	if u.header.Type != PayloadTypeBPF {
+		return nil, fmt.Errorf("expected a BPF ELF payload, got %s", u.header.Type)
+	}
+	offset := int64(u.header.Data.Offset)
+	length := int64(u.header.Data.Len)
+	if offset < int64(binary.Size(u.header)) || length == 0 {
+		return nil, fmt.Errorf("invalid BPF data region")
+	}
+	info, err := u.file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat upatch: %w", err)
+	}
+	if offset+length > info.Size() {
+		return nil, fmt.Errorf("read BPF data region: %w", io.ErrUnexpectedEOF)
+	}
+	data, err := io.ReadAll(io.NewSectionReader(u.file, offset, length))
+	if err != nil {
+		return nil, fmt.Errorf("read BPF data region: %w", err)
+	}
+	if int64(len(data)) != length {
+		return nil, fmt.Errorf("read BPF data region: %w", io.ErrUnexpectedEOF)
+	}
+	return data, nil
+}
