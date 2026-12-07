@@ -87,6 +87,10 @@ func loadProgram(
 	opts *LoadOpts,
 	verbose int,
 ) error {
+	return loadProgramWithSpec(bpfDir, load, nil, opts, verbose)
+}
+
+func loadProgramWithSpec(bpfDir string, load *Program, spec *ebpf.CollectionSpec, opts *LoadOpts, verbose int) error {
 	// Attach function is mandatory
 	if opts.Attach == nil {
 		return errors.New("attach function is not provided")
@@ -94,7 +98,7 @@ func loadProgram(
 
 	keepCollection := option.Config.KeepCollection
 
-	lc, err := doLoadProgram(bpfDir, load, opts, verbose, keepCollection)
+	lc, err := doLoadProgram(bpfDir, load, spec, opts, verbose, keepCollection)
 	if err != nil {
 		return err
 	}

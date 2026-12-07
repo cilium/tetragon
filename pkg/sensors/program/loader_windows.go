@@ -117,6 +117,7 @@ func LoadFmodRetProgram(_ string, _ *Program, _ []*Map, _ string, _ int) error {
 func doLoadProgram(
 	_ string,
 	load *Program,
+	_ *ebpf.CollectionSpec,
 	loadOpts *LoadOpts,
 	_ int,
 	_ bool,
