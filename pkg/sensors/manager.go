@@ -103,6 +103,23 @@ func (h *Manager) ListSensors(ctx context.Context) (*[]SensorStatus, error) {
 	return nil, err
 }
 
+// ListSensorStatuses returns the sensor list in RPC format.
+func (h *Manager) ListSensorStatuses(ctx context.Context) ([]*tetragon.SensorStatus, error) {
+	list, err := h.ListSensors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	statuses := make([]*tetragon.SensorStatus, 0, len(*list))
+	for _, s := range *list {
+		statuses = append(statuses, &tetragon.SensorStatus{
+			Name:       s.Name,
+			Enabled:    s.Enabled,
+			Collection: s.Collection,
+		})
+	}
+	return statuses, nil
+}
+
 // TracingPolicy is an interface for a tracing policy
 // This is implemented by v1alpha1.types.TracingPolicy and
 // config.GenericTracingConf. The former is what is the k8s API server uses,

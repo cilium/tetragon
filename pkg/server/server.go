@@ -45,6 +45,10 @@ type Notifier interface {
 
 type observer interface {
 	AddUpatch(ctx context.Context, name string, elf []byte) error
+	ListSensorStatuses(ctx context.Context) ([]*tetragon.SensorStatus, error)
+	EnableSensor(ctx context.Context, name string) error
+	DisableSensor(ctx context.Context, name string) error
+	RemoveSensor(ctx context.Context, name string) error
 	// AddTracingPolicy will add a new tracing policy.
 	AddTracingPolicy(ctx context.Context, policy tracingpolicy.TracingPolicy) error
 	// DeleteTracingPolicy deletes a tracing policy that was added with
@@ -226,9 +230,13 @@ func (s *Server) GetHealth(_ context.Context, request *tetragon.GetHealthStatusR
 	return health.GetHealth()
 }
 
-func (s *Server) ListSensors(_ context.Context, _ *tetragon.ListSensorsRequest) (*tetragon.ListSensorsResponse, error) {
+func (s *Server) ListSensors(ctx context.Context, _ *tetragon.ListSensorsRequest) (*tetragon.ListSensorsResponse, error) {
 	logger.GetLogger().Debug("Received a ListSensors request")
-	return nil, errors.New("ListSensors is deprecated")
+	list, err := s.observer.ListSensorStatuses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &tetragon.ListSensorsResponse{Sensors: list}, nil
 }
 
 type GRPCTracingPolicy struct {
@@ -521,19 +529,28 @@ func (s *Server) ListTracingPolicies(ctx context.Context, req *tetragon.ListTrac
 	return ret, err
 }
 
-func (s *Server) RemoveSensor(_ context.Context, req *tetragon.RemoveSensorRequest) (*tetragon.RemoveSensorResponse, error) {
+func (s *Server) RemoveSensor(ctx context.Context, req *tetragon.RemoveSensorRequest) (*tetragon.RemoveSensorResponse, error) {
 	logger.GetLogger().Debug("Received a RemoveSensor request", "sensor.name", req.GetName())
-	return nil, errors.New("RemoveSensor is deprecated")
+	if err := s.observer.RemoveSensor(ctx, req.GetName()); err != nil {
+		return nil, err
+	}
+	return &tetragon.RemoveSensorResponse{}, nil
 }
 
-func (s *Server) EnableSensor(_ context.Context, req *tetragon.EnableSensorRequest) (*tetragon.EnableSensorResponse, error) {
+func (s *Server) EnableSensor(ctx context.Context, req *tetragon.EnableSensorRequest) (*tetragon.EnableSensorResponse, error) {
 	logger.GetLogger().Debug("Received a EnableSensor request", "sensor.name", req.GetName())
-	return nil, errors.New("EnableSensor is deprecated")
+	if err := s.observer.EnableSensor(ctx, req.GetName()); err != nil {
+		return nil, err
+	}
+	return &tetragon.EnableSensorResponse{}, nil
 }
 
-func (s *Server) DisableSensor(_ context.Context, req *tetragon.DisableSensorRequest) (*tetragon.DisableSensorResponse, error) {
+func (s *Server) DisableSensor(ctx context.Context, req *tetragon.DisableSensorRequest) (*tetragon.DisableSensorResponse, error) {
 	logger.GetLogger().Debug("Received a DisableSensor request", "sensor.name", req.GetName())
-	return nil, errors.New("DisableSensor is deprecated")
+	if err := s.observer.DisableSensor(ctx, req.GetName()); err != nil {
+		return nil, err
+	}
+	return &tetragon.DisableSensorResponse{}, nil
 }
 
 func (s *Server) ListDomains(ctx context.Context, _ *tetragon.ListDomainsRequest) (*tetragon.ListDomainsResponse, error) {

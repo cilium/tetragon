@@ -14,6 +14,18 @@ import (
 
 type FakeObserver struct{}
 
+func (f *FakeObserver) ListSensorStatuses(context.Context) ([]*tetragon.SensorStatus, error) {
+	return nil, nil
+}
+
+func (f *FakeObserver) EnableSensor(context.Context, string) error {
+	return nil
+}
+
+func (f *FakeObserver) DisableSensor(context.Context, string) error {
+	return nil
+}
+
 func (f *FakeObserver) AddUpatch(context.Context, string, []byte) error {
 	return errors.ErrUnsupported
 }
