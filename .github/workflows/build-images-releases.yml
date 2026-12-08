@@ -24,6 +24,8 @@ jobs:
       contents: write
       # Required to generate OIDC tokens for `sigstore/cosign-installer` authentication
       id-token: write
+    outputs:
+      chart-version: ${{ steps.chart-version.outputs.chart_version }}
     strategy:
       matrix:
         include:
@@ -94,6 +96,16 @@ jobs:
       - name: Get version
         run: |
           echo "TETRAGON_VERSION=$(make version)" >> $GITHUB_ENV
+
+      # -pre tags still carry the previous release's Chart.yaml, so only
+      # publish the chart when Chart.yaml matches the tag.
+      - name: Get chart version
+        id: chart-version
+        run: |
+          chart_version="$(awk '/^version:/ {print $2}' install/kubernetes/tetragon/Chart.yaml)"
+          if [ "${chart_version}" = "${GITHUB_REF_NAME#v}" ]; then
+            echo "chart_version=${chart_version}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Release Build ${{ matrix.name }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -212,6 +224,80 @@ jobs:
         run: |
           cd image-digest/
           find -type f | sort | xargs -d '\n' cat
+
+  helm-chart:
+    if: ${{ needs.build-and-push.outputs.chart-version }}
+    name: Push OCI Helm Chart
+    needs: build-and-push
+    # Pins the OIDC token subject to repo:cilium/tetragon:environment:release,
+    # which is the identity federated with the Quay robot account.
+    environment:
+      name: release
+      deployment: false
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Quay's registry endpoint only accepts credentials or a JWT signed by
+      # Quay itself, so the GitHub OIDC token cannot be used as the registry
+      # password directly. Trade it for a short lived robot token first.
+      #
+      # Because the job references an environment, the subject of the token is
+      # repo:cilium@21054566/tetragon@473137633:environment:release, the
+      # immutable form that carries the owner and repository ids. That is the
+      # identity federated with the robot account on the Quay side, so renaming
+      # the environment breaks the login.
+      - name: Get a quay.io robot token via OIDC
+        id: registry-token
+        env:
+          ROBOT: ${{ vars.QUAY_ROBOT_RELEASE }}
+        run: |
+          oidc_token="$(curl -sSf --retry 3 --retry-all-errors \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=quay.io" \
+            | jq -er '.value')"
+          echo "::add-mask::${oidc_token}"
+
+          # Pass the credentials on stdin so that the OIDC token is not visible
+          # in the process list of the runner.
+          robot_token="$(printf 'user = "%s:%s"\n' "${ROBOT}" "${oidc_token}" \
+            | curl -sSf --retry 3 --retry-all-errors -K - \
+              "https://quay.io/oauth2/federation/robot/token" \
+            | jq -er '.token')"
+          echo "::add-mask::${robot_token}"
+
+          echo "token=${robot_token}" >> "$GITHUB_OUTPUT"
+
+      # helm and cosign both read these Docker credentials.
+      - name: Login to quay.io
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: quay.io
+          username: ${{ vars.QUAY_ROBOT_RELEASE }}
+          password: ${{ steps.registry-token.outputs.token }}
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@11086d25041f77fe8fe7b9ea4e48e3b9192b8f19 # v3.1.2
+
+      # helm package is not reproducible, so a re-run reuses the published
+      # chart rather than moving the tag to a new digest.
+      - name: Push and sign OCI Helm chart
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+          CHART_VERSION: ${{ needs.build-and-push.outputs.chart-version }}
+        run: |
+          if ! out="$(helm pull oci://quay.io/cilium/charts/tetragon --version "${CHART_VERSION}" -d "$(mktemp -d)" 2>&1)"; then
+            helm package install/kubernetes/tetragon
+            out="$(helm push "tetragon-${CHART_VERSION}.tgz" oci://quay.io/cilium/charts 2>&1)"
+          fi
+          echo "${out}"
+          cosign sign -y "quay.io/cilium/charts/tetragon@$(awk '/^Digest:/ {print $2}' <<< "${out}")"
 
   tarball-release:
     name: Create Tetragon Tarball Releases
