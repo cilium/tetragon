@@ -2545,6 +2545,42 @@ FUNC_INLINE void do_action_signal(int signal)
 #endif /* __LARGE_BPF_PROG */
 
 #ifdef __LARGE_BPF_PROG
+/* Copy up to KEY_BYTES_PER_ARG bytes of each argument, with its read status,
+ * into the cleared @dst.
+ */
+FUNC_INLINE void
+rate_limit_args(struct msg_generic_kprobe *e, __u8 *dst)
+{
+	__u32 index = 0;
+	__u32 key_index = 0;
+	int arg_size;
+	int i;
+
+	for (i = 0; i < MAX_POSSIBLE_ARGS; i++) {
+		if (arg_idx(i) == -1)
+			break;
+		if (e->argsoff[i] >= e->common.size)
+			break;
+		if (i < MAX_POSSIBLE_ARGS - 1 && arg_idx(i + 1) != -1)
+			arg_size = e->argsoff[i + 1] - e->argsoff[i];
+		else
+			arg_size = e->common.size - e->argsoff[i] + sizeof(arg_status_t);
+		if (arg_size > 0) {
+			key_index = (e->argsoff[i] - sizeof(arg_status_t)) & 16383;
+			if (arg_size > KEY_BYTES_PER_ARG)
+				arg_size = KEY_BYTES_PER_ARG;
+			asm volatile("%[arg_size] &= 0x3f;\n" // ensure this mask is greater than KEY_BYTES_PER_ARG
+				     : [arg_size] "+r"(arg_size)
+				     :);
+			asm volatile("%[index] &= 0xff;\n"
+				     : [index] "+r"(index)
+				     :);
+			probe_read(&dst[index], arg_size, &e->args[key_index]);
+			index += arg_size;
+		}
+	}
+}
+
 FUNC_INLINE bool
 rate_limit(__u64 ratelimit_interval, __u64 ratelimit_scope, struct msg_generic_kprobe *e)
 {
@@ -2553,11 +2589,6 @@ rate_limit(__u64 ratelimit_interval, __u64 ratelimit_scope, struct msg_generic_k
 	struct ratelimit_key *key;
 	void *ro_heap;
 	__u32 zero = 0;
-	__u32 index = 0;
-	__u32 key_index = 0;
-	int arg_size;
-	int i;
-	__u8 *dst;
 
 	if (!ratelimit_interval)
 		return false;
@@ -2584,31 +2615,8 @@ rate_limit(__u64 ratelimit_interval, __u64 ratelimit_scope, struct msg_generic_k
 
 	// Clean the heap
 	probe_read(key->data, MAX_POSSIBLE_ARGS * KEY_BYTES_PER_ARG, ro_heap);
-	dst = key->data;
 
-	for (i = 0; i < MAX_POSSIBLE_ARGS; i++) {
-		if (arg_idx(i) == -1)
-			break;
-		if (e->argsoff[i] >= e->common.size)
-			break;
-		if (i < MAX_POSSIBLE_ARGS - 1 && arg_idx(i + 1) != -1)
-			arg_size = e->argsoff[i + 1] - e->argsoff[i];
-		else
-			arg_size = e->common.size - e->argsoff[i] + sizeof(arg_status_t);
-		if (arg_size > 0) {
-			key_index = (e->argsoff[i] - sizeof(arg_status_t)) & 16383;
-			if (arg_size > KEY_BYTES_PER_ARG)
-				arg_size = KEY_BYTES_PER_ARG;
-			asm volatile("%[arg_size] &= 0x3f;\n" // ensure this mask is greater than KEY_BYTES_PER_ARG
-				     : [arg_size] "+r"(arg_size)
-				     :);
-			asm volatile("%[index] &= 0xff;\n"
-				     : [index] "+r"(index)
-				     :);
-			probe_read(&dst[index], arg_size, &e->args[key_index]);
-			index += arg_size;
-		}
-	}
+	rate_limit_args(e, key->data);
 
 	last_repeat_entry = map_lookup_elem(&ratelimit_map, key);
 	if (last_repeat_entry) {

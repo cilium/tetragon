@@ -19,7 +19,7 @@
  */
 #define MAX_POSSIBLE_ARGS 5
 
-/* rate_limit() masks each copy with 0x3f, and where it starts with 0xff. */
+/* rate_limit_args() masks each copy with 0x3f, and where it starts with 0xff. */
 _Static_assert(KEY_BYTES_PER_ARG <= 0x3f, "KEY_BYTES_PER_ARG must fit the 0x3f copy mask");
 _Static_assert((MAX_POSSIBLE_ARGS - 1) * KEY_BYTES_PER_ARG <= 0xff,
 	       "the last argument's key offset must fit the 0xff mask");
