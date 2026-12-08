@@ -1011,6 +1011,62 @@ var returnHookParam = policytest.Parameter{
 	Help:    "type of hook to use in the policy",
 }
 
+// A rateLimit in matchReturnActions keys on the arguments and the return
+// value, so only calls where both repeat are rate limited.
+var _ = policytest.NewBuilder("kprobe-return-rate-limit").WithLabels("kprobes").
+	WithSkip(func(si *policytest.SkipInfo) string {
+		if !si.AgentInfo.Probes[bpf.LargeProgsProbe] {
+			return "rateLimit requires large programs"
+		}
+		return returnHookSkip(si)
+	}).WithParameter(returnHookParam).WithPolicyTemplate(`
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "kprobe-return-rate-limit"
+spec:
+  {{ .Hook }}:
+  - call: "sys_lseek"
+    syscall: true
+    return: true
+    args:
+    - index: 1
+      type: "int64"
+    returnArg:
+      index: 0
+      type: "int64"
+    selectors:
+    - matchBinaries:
+      - operator: In
+        values:
+        - {{ testBinary "lseek-pipe" }}
+      matchArgs:
+      - index: 1
+        operator: "Equal"
+        values: ["4242", "4243"]
+      matchReturnActions:
+      - action: Post
+        rateLimit: "1m"
+        rateLimitScope: "global"
+`).AddScenario(func(c *policytest.Conf) *policytest.Scenario {
+	bin := c.TestBinary("lseek-pipe")
+	ebadf := -int64(unix.EBADF)
+	posts := uint64(3)
+	return &policytest.Scenario{
+		Name: "repeat a call, then change only its return value, then only its arguments",
+		Trigger: lseekPipeTrigger(bin,
+			[2]int{-1, 4242}, [2]int{-1, 4242}, [2]int{-1, 4242},
+			[2]int{0, 4242},
+			[2]int{-1, 4243}),
+		EventChecker: ec.NewUnorderedEventChecker(
+			lseekReturnChecker("repeated", bin, 4242, ebadf),
+			lseekReturnChecker("return value changed", bin, 4242, 0),
+			lseekReturnChecker("arguments changed", bin, 4243, ebadf),
+		),
+		ActCountChecker: policytest.ActionCounts{Post: &posts},
+	}
+}).RegisterAtInit()
+
 // With a return probe, a post is counted for the selector that matched on
 // return, and not at all if no return selector matched.
 var _ = policytest.NewBuilder("kprobe-return-post-stats").WithLabels("kprobes").
