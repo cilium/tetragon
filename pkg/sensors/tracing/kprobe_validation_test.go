@@ -15,6 +15,7 @@ import (
 	"github.com/cilium/tetragon/pkg/config"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 	"github.com/cilium/tetragon/pkg/option"
+	"github.com/cilium/tetragon/pkg/policyconf"
 	"github.com/cilium/tetragon/pkg/policyfilter"
 	"github.com/cilium/tetragon/pkg/sensors"
 	"github.com/cilium/tetragon/pkg/tracingpolicy"
@@ -829,4 +830,39 @@ spec:
 
 	err := checkCrd(t, crd)
 	require.Error(t, err)
+}
+
+func TestKprobeMacroOverridePolicyMode(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		usesMacro bool
+		explicit  string
+		want      policyconf.Mode
+	}{
+		{name: "referenced override", usesMacro: true, want: policyconf.EnforceMode},
+		{name: "explicit monitor", usesMacro: true, explicit: "monitor", want: policyconf.MonitorMode},
+		{name: "unused override", want: policyconf.MonitorOnlyMode},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			selector := v1alpha1.KProbeSelector{}
+			if tc.usesMacro {
+				selector.Macros = []string{"deny"}
+			}
+			spec := &v1alpha1.TracingPolicySpec{
+				KProbes: []v1alpha1.KProbeSpec{{
+					Call:      "security_file_open",
+					Selectors: []v1alpha1.KProbeSelector{selector},
+				}},
+				SelectorsMacros: map[string]v1alpha1.KProbeSelector{
+					"deny": {MatchActions: []v1alpha1.ActionSelector{{Action: "Override", ArgError: -1}}},
+				},
+			}
+			if tc.explicit != "" {
+				spec.Options = []v1alpha1.OptionSpec{{Name: "policy-mode", Value: tc.explicit}}
+			}
+			info, err := newPolicyInfoFromSpec("", "", "fmodret-macro", policyfilter.NoFilterID, spec, nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, info.specOpts.policyMode)
+		})
+	}
 }

@@ -59,32 +59,48 @@ func newPolicyInfo(
 }
 
 func hasEnforcementActions(spec *v1alpha1.TracingPolicySpec) bool {
+	hasEnforcement := func(hookSelectors []v1alpha1.KProbeSelector) bool {
+		if selectors.HasEnforcementAction(hookSelectors) {
+			return true
+		}
+		// Sensor validation expands these references and rejects invalid macros.
+		for _, selector := range hookSelectors {
+			for _, name := range selector.Macros {
+				if macro, ok := spec.SelectorsMacros[name]; ok &&
+					selectors.HasEnforcementAction([]v1alpha1.KProbeSelector{macro}) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
 	for _, kprobe := range spec.KProbes {
-		if selectors.HasEnforcementAction(kprobe.Selectors) || selectors.HasOverride(kprobe.Selectors) {
+		if hasEnforcement(kprobe.Selectors) {
 			return true
 		}
 	}
 
 	for _, uprobe := range spec.UProbes {
-		if selectors.HasEnforcementAction(uprobe.Selectors) || selectors.HasOverride(uprobe.Selectors) {
+		if hasEnforcement(uprobe.Selectors) {
 			return true
 		}
 	}
 
 	for _, tp := range spec.Tracepoints {
-		if selectors.HasEnforcementAction(tp.Selectors) || selectors.HasOverride(tp.Selectors) {
+		if hasEnforcement(tp.Selectors) {
 			return true
 		}
 	}
 
 	for _, lsm := range spec.LsmHooks {
-		if selectors.HasEnforcementAction(lsm.Selectors) || selectors.HasOverride(lsm.Selectors) {
+		if hasEnforcement(lsm.Selectors) {
 			return true
 		}
 	}
 
 	for _, usdt := range spec.Usdts {
-		if selectors.HasEnforcementAction(usdt.Selectors) || selectors.HasOverride(usdt.Selectors) {
+		if hasEnforcement(usdt.Selectors) {
 			return true
 		}
 	}
