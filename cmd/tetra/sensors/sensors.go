@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
@@ -14,20 +15,26 @@ import (
 	"github.com/cilium/tetragon/cmd/tetra/common"
 )
 
-// Let's deprecated and remove this sensor interface and use the tracing policy
-// gRPCs. Those are accessible trough the tracingpolicy command.
+// New returns the command for managing sensors in a running Tetragon agent.
 func New() *cobra.Command {
 	sensorsCmd := &cobra.Command{
-		Use:        "sensors",
-		Short:      "Manage sensors",
-		Deprecated: "please use the tracingpolicy command instead.",
+		Use:     "sensors",
+		Aliases: []string{"sensor"},
+		Short:   "List and manage Tetragon sensors",
+		Long: `List sensors loaded or registered with the Tetragon agent.
+
+Use the SENSOR column to enable, disable, or remove standalone sensors such as
+upatches. Use tetra tracingpolicy to manage sensors owned by a tracing policy.
+These commands use the deprecated sensor RPCs.`,
 	}
 
 	sensorsListCmd := &cobra.Command{
-		Use:   "list",
-		Short: "List available sensors",
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "List registered sensors, their status, and their collections",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := common.NewClientWithDefaultContextAndAddress()
+			c, err := common.NewClient(cmd.Context(), common.ResolveServerAddress(), common.Timeout)
 			if err != nil {
 				return err
 			}
@@ -35,14 +42,12 @@ func New() *cobra.Command {
 			return listSensors(c.Ctx, cmd, c.Client)
 		},
 	}
-	sensorsCmd.AddCommand(sensorsListCmd)
-
 	sensorEnableCmd := &cobra.Command{
 		Use:   "enable <sensor>",
-		Short: "Enable sensor",
+		Short: "Load and enable a registered standalone sensor",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := common.NewClientWithDefaultContextAndAddress()
+			c, err := common.NewClient(cmd.Context(), common.ResolveServerAddress(), common.Timeout)
 			if err != nil {
 				return err
 			}
@@ -50,14 +55,12 @@ func New() *cobra.Command {
 			return enableSensor(c.Ctx, cmd, c.Client, args[0])
 		},
 	}
-	sensorsCmd.AddCommand(sensorEnableCmd)
-
 	sensorDisableCmd := &cobra.Command{
 		Use:   "disable <sensor>",
-		Short: "Disable sensor",
+		Short: "Unload a standalone sensor so it can be enabled again",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := common.NewClientWithDefaultContextAndAddress()
+			c, err := common.NewClient(cmd.Context(), common.ResolveServerAddress(), common.Timeout)
 			if err != nil {
 				return err
 			}
@@ -65,79 +68,79 @@ func New() *cobra.Command {
 			return disableSensor(c.Ctx, cmd, c.Client, args[0])
 		},
 	}
-	sensorsCmd.AddCommand(sensorDisableCmd)
-
-	sensorRmCmd := &cobra.Command{
-		Use:   "rm <sensor_name>",
-		Short: "remove a sensor",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			c, err := common.NewClientWithDefaultContextAndAddress()
+	sensorRemoveCmd := &cobra.Command{
+		Use:     "remove <sensor>",
+		Aliases: []string{"rm"},
+		Short:   "Unload and unregister a standalone sensor",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := common.NewClient(cmd.Context(), common.ResolveServerAddress(), common.Timeout)
 			if err != nil {
 				return err
 			}
 			defer c.Close()
-			return removeSensor(c.Ctx, c.Client, args[0])
+			return removeSensor(c.Ctx, cmd, c.Client, args[0])
 		},
 	}
-	sensorsCmd.AddCommand(sensorRmCmd)
+	sensorsCmd.AddCommand(sensorsListCmd, sensorEnableCmd, sensorDisableCmd, sensorRemoveCmd)
 
 	return sensorsCmd
 }
 
 func listSensors(ctx context.Context, cmd *cobra.Command, client tetragon.FineGuidanceSensorsClient) error {
-	// ignore deprecation warnings
-	//nolint:staticcheck
+	//nolint:staticcheck // The standalone sensor API is deprecated.
 	sensors, err := client.ListSensors(ctx, &tetragon.ListSensorsRequest{})
 	if err != nil {
 		return fmt.Errorf("failed to list sensors: %w", err)
 	}
 	if sensors == nil {
-		return errors.New("sensors is nil")
+		return errors.New("empty sensor list response")
 	}
 
-	for _, sensor := range sensors.Sensors {
-		enabled := ""
-		if sensor.Enabled {
-			enabled = "(enabled)"
-		} else {
-			enabled = "(not enabled)"
-		}
-		cmd.Printf("%s %s %s\n", sensor.Name, enabled, sensor.Collection)
+	out := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 3, ' ', 0)
+	if _, err := fmt.Fprintln(out, "SENSOR\tSTATUS\tCOLLECTION"); err != nil {
+		return err
 	}
-	return nil
+	for _, sensor := range sensors.Sensors {
+		status := "disabled"
+		if sensor.Enabled {
+			status = "enabled"
+		}
+		if _, err := fmt.Fprintf(out, "%s\t%s\t%s\n", sensor.Name, status, sensor.Collection); err != nil {
+			return err
+		}
+	}
+	return out.Flush()
 }
 
-func removeSensor(ctx context.Context, client tetragon.FineGuidanceSensorsClient, sensor string) error {
-	// ignore deprecation warnings
-	//nolint:staticcheck
+func removeSensor(ctx context.Context, cmd *cobra.Command, client tetragon.FineGuidanceSensorsClient, sensor string) error {
+	//nolint:staticcheck // The standalone sensor API is deprecated.
 	_, err := client.RemoveSensor(ctx, &tetragon.RemoveSensorRequest{
 		Name: sensor,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to remove sensor: %w", err)
+		return fmt.Errorf("failed to remove sensor %q: %w", sensor, err)
 	}
-	return nil
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Sensor %q removed.\n", sensor)
+	return err
 }
 
 func enableSensor(ctx context.Context, cmd *cobra.Command, client tetragon.FineGuidanceSensorsClient, sensor string) error {
-	// ignore deprecation warnings
-	//nolint:staticcheck
+	//nolint:staticcheck // The standalone sensor API is deprecated.
 	_, err := client.EnableSensor(ctx, &tetragon.EnableSensorRequest{Name: sensor})
 	if err != nil {
-		return fmt.Errorf("failed to enable sensor %s: %w", sensor, err)
+		return fmt.Errorf("failed to enable sensor %q: %w", sensor, err)
 	}
-	cmd.Printf("sensor %s enabled\n", sensor)
-	return nil
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Sensor %q enabled.\n", sensor)
+	return err
 }
 
 func disableSensor(ctx context.Context, cmd *cobra.Command, client tetragon.FineGuidanceSensorsClient, sensor string) error {
-	// ignore deprecation warnings
-	//nolint:staticcheck
+	//nolint:staticcheck // The standalone sensor API is deprecated.
 	_, err := client.DisableSensor(ctx, &tetragon.DisableSensorRequest{Name: sensor})
 	if err != nil {
-		return fmt.Errorf("failed to disable sensor %s: %w", sensor, err)
+		return fmt.Errorf("failed to disable sensor %q: %w", sensor, err)
 	}
-	cmd.Printf("sensor %s disabled\n", sensor)
-	return nil
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Sensor %q disabled.\n", sensor)
+	return err
 }
