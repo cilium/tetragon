@@ -201,7 +201,7 @@ generic_kprobe_path(void *ctx)
 __attribute__((section(OVERRIDE), used)) int
 generic_kprobe_override(void *ctx)
 {
-	__u64 id = get_current_pid_tgid();
+	__u64 id = kprobe_override_task_id();
 	void *tasks = &override_tasks;
 	__s32 *error;
 
@@ -228,7 +228,7 @@ generic_kprobe_override(void *ctx)
 __attribute__((section("fmod_ret/security_task_prctl"), used)) long
 generic_fmodret_override(void *ctx)
 {
-	__u64 id = get_current_pid_tgid();
+	__u64 id = kprobe_override_task_id();
 	__s32 *error, ret;
 
 	error = policy_lookup(&override_tasks, &id);
@@ -246,7 +246,7 @@ generic_fmodret_override(void *ctx)
 __attribute__((section("fexit/security_task_prctl"), used)) int
 generic_fmodret_cleanup(void *ctx)
 {
-	__u64 id = get_current_pid_tgid();
+	__u64 id = kprobe_override_task_id();
 
 	map_delete_elem(&override_tasks, &id);
 	return 0;

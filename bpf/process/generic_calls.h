@@ -5,6 +5,7 @@
 #define __GENERIC_CALLS_H__
 
 #include "multi_kprobe.h"
+#include "fmodret.h"
 
 #include "bpf_tracing.h"
 #include "pfilter.h"
@@ -890,7 +891,11 @@ do_override_action(__s32 error)
 	__s32 *error_p;
 	__u64 id;
 
+#ifdef GENERIC_KPROBE
+	id = kprobe_override_task_id();
+#else
 	id = get_current_pid_tgid();
+#endif
 
 	error_p = policy_lookup(&override_tasks, &id);
 	if (error_p) {
