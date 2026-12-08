@@ -12,7 +12,7 @@ import (
 	"github.com/cilium/tetragon/pkg/sensors/program"
 )
 
-func observerLoadInstance(bpfDir string, load *program.Program, maps []*program.Map) error {
+func (s *Sensor) observerLoadInstance(bpfDir string, load *program.Program) error {
 	version, _, err := kernels.GetKernelVersion(option.Config.KernelVersion, option.Config.ProcFS)
 	if err != nil {
 		return err
@@ -21,7 +21,7 @@ func observerLoadInstance(bpfDir string, load *program.Program, maps []*program.
 	l := logger.GetLogger()
 	l.Debug(fmt.Sprintf("observerLoadInstance %s %d", load.Name, version), "prog", load.Name, "kern_version", version)
 
-	err = loadInstance(bpfDir, load, maps, version, option.Config.VerifierLogLevel)
+	err = loadInstance(bpfDir, load, s.Maps, version, option.Config.VerifierLogLevel)
 	if err != nil && load.ErrorFatal {
 		return fmt.Errorf("failed prog %s kern_version %d loadInstance: %w",
 			load.Name, version, err)

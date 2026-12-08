@@ -133,7 +133,7 @@ func (s *Sensor) loadMap(bpfDir string, loaderCache *loaderCache, m *program.Map
 	return nil
 }
 
-func observerLoadInstance(bpfDir string, load *program.Program, maps []*program.Map) error {
+func (s *Sensor) observerLoadInstance(bpfDir string, load *program.Program) error {
 	version, _, err := kernels.GetKernelVersion(option.Config.KernelVersion, option.Config.ProcFS)
 	if err != nil {
 		return err
@@ -143,29 +143,29 @@ func observerLoadInstance(bpfDir string, load *program.Program, maps []*program.
 	l.Debug(fmt.Sprintf("observerLoadInstance %s %d", load.Name, version), "prog", load.Name, "kern_version", version)
 	switch load.Type {
 	case "tracepoint":
-		err = loadInstance(bpfDir, load, maps, version, option.Config.VerifierLogLevel)
+		err = s.loadInstance(bpfDir, load, version, option.Config.VerifierLogLevel)
 		if err != nil {
 			l.Info("Failed to load, trying to remove and retrying", "tracepoint", load.Name)
 			load.Unload(true)
-			err = loadInstance(bpfDir, load, maps, version, option.Config.VerifierLogLevel)
+			err = s.loadInstance(bpfDir, load, version, option.Config.VerifierLogLevel)
 		}
 		if err != nil {
 			return fmt.Errorf("failed prog %s kern_version %d LoadTracingProgram: %w",
 				load.Name, version, err)
 		}
 	case "raw_tracepoint", "raw_tp":
-		err = loadInstance(bpfDir, load, maps, version, option.Config.VerifierLogLevel)
+		err = s.loadInstance(bpfDir, load, version, option.Config.VerifierLogLevel)
 		if err != nil {
 			l.Info("Failed to load, trying to remove and retrying", "raw_tracepoint", load.Name)
 			load.Unload(true)
-			err = loadInstance(bpfDir, load, maps, version, option.Config.VerifierLogLevel)
+			err = s.loadInstance(bpfDir, load, version, option.Config.VerifierLogLevel)
 		}
 		if err != nil {
 			return fmt.Errorf("failed prog %s kern_version %d LoadRawTracepointProgram: %w",
 				load.Name, version, err)
 		}
 	default:
-		err = loadInstance(bpfDir, load, maps, version, option.Config.VerifierLogLevel)
+		err = s.loadInstance(bpfDir, load, version, option.Config.VerifierLogLevel)
 		if err != nil && load.ErrorFatal {
 			return fmt.Errorf("failed prog %s kern_version %d loadInstance: %w",
 				load.Name, version, err)
@@ -174,12 +174,12 @@ func observerLoadInstance(bpfDir string, load *program.Program, maps []*program.
 	return nil
 }
 
-func loadInstance(bpfDir string, load *program.Program, maps []*program.Map, version, verbose int) error {
+func (s *Sensor) loadInstance(bpfDir string, load *program.Program, version, verbose int) error {
 	// Check if the load.type is a standard program type. If so, use the standard loader.
 	loadFn, ok := standardTypes[load.Type]
 	if ok {
 		logger.GetLogger().Debug("Loading BPF program", "Program", load.Name, "Type", load.Type, "Attach", load.Attach)
-		return loadFn(bpfDir, load, maps, verbose)
+		return loadFn(bpfDir, load, s.Maps, verbose)
 	}
 	// Otherwise, check for a registered probe type. If one exists, use that.
 	probe, ok := registeredProbeLoad[load.Type]
@@ -192,7 +192,7 @@ func loadInstance(bpfDir string, load *program.Program, maps []*program.Map, ver
 			Load:    load,
 			Version: version,
 			Verbose: verbose,
-			Maps:    maps,
+			Maps:    s.Maps,
 		})
 	}
 

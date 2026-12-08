@@ -154,7 +154,7 @@ func (s *Sensor) Load(bpfDir string) (err error) {
 			continue
 		}
 
-		if err = observerLoadInstance(bpfDir, p, s.Maps); err != nil {
+		if err = s.observerLoadInstance(bpfDir, p); err != nil {
 			return err
 		}
 		p.LoadState.RefInc()
