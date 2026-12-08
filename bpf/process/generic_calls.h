@@ -1277,6 +1277,14 @@ generic_output(void *ctx, u8 op)
 	if (!e)
 		return 0;
 
+#if defined(__LARGE_BPF_PROG) && (defined(GENERIC_KPROBE) || defined(GENERIC_UPROBE) || defined(GENERIC_FENTRY))
+	/* With a return probe, the entry only sends after its selectors were
+	 * saved for the return probe, so the arguments are saved for the same
+	 * calls.
+	 */
+	rate_limit_save_args(e);
+#endif
+
 /* We don't need this data in return kprobe event */
 #if !defined(GENERIC_KRETPROBE) && !defined(GENERIC_URETPROBE) && !defined(GENERIC_FEXIT)
 #ifdef __NS_CHANGES_FILTER
