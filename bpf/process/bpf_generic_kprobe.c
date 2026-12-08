@@ -240,3 +240,15 @@ generic_fmodret_override(void *ctx)
 	policy_delete(&override_tasks, &id);
 	return (long)ret;
 }
+
+#ifndef SHARED_KPROBE
+/* A different fmod_ret handler can return first and skip our consumer. */
+__attribute__((section("fexit/security_task_prctl"), used)) int
+generic_fmodret_cleanup(void *ctx)
+{
+	__u64 id = get_current_pid_tgid();
+
+	map_delete_elem(&override_tasks, &id);
+	return 0;
+}
+#endif
