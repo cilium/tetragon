@@ -1656,6 +1656,81 @@ func returnStringChecker(name, bin, value string) *ec.ProcessUprobeChecker {
 			WithValues(str, str))
 }
 
+// A rateLimit in matchReturnActions only posts the first of the repeated calls.
+var _ = policytest.NewBuilder("uretprobe-rate-limit").WithLabels("uprobes").
+	WithSkip(func(si *policytest.SkipInfo) string {
+		if !si.AgentInfo.Probes[bpf.LargeProgsProbe] {
+			return "rateLimit requires large programs"
+		}
+		if !si.AgentInfo.Probes[bpf.CopyFromUserStr] {
+			return "need bpf_copy_from_user_str kfunc support"
+		}
+		return ""
+	}).WithParameter(policytest.Parameter{
+	Name:    "DisableUprobeMulti",
+	Default: false,
+	Values:  []any{false, true},
+	// Without uprobe multi support, the agent uses single uprobes either way.
+	Help: "value of the disable-uprobe-multi policy option",
+}).WithPolicyTemplate(`
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "uretprobe-rate-limit"
+spec:
+  options:
+  - name: "disable-uprobe-multi"
+    value: "{{ .DisableUprobeMulti }}"
+  uprobes:
+  - path: {{ testBinary "regs-override" }}
+    symbols:
+    - test_return_string
+    args:
+    - index: 0
+      type: "string"
+    return: true
+    returnArg:
+      index: 0
+      type: "string"
+    selectors:
+    - matchArgs:
+      - index: 0
+        operator: "Equal"
+        values: ["rate-limit-a", "rate-limit-b", "rate-limit-long-xxxxxxxxxxxxxxxxxxx1", "rate-limit-long-xxxxxxxxxxxxxxxxxxx2"]
+      matchReturnActions:
+      - action: Post
+        rateLimit: "1m"
+        rateLimitScope: "global"
+`).AddScenario(func(c *policytest.Conf) *policytest.Scenario {
+	bin := c.TestBinary("regs-override")
+	posts := uint64(2)
+	return &policytest.Scenario{
+		Name:    "repeat a call, then change it",
+		Trigger: regsOverrideReturnStringTrigger(bin, "rate-limit-a", "rate-limit-a", "rate-limit-a", "rate-limit-b"),
+		EventChecker: ec.NewUnorderedEventChecker(
+			returnStringChecker("repeated", bin, "rate-limit-a"),
+			returnStringChecker("changed", bin, "rate-limit-b"),
+		),
+		ActCountChecker: policytest.ActionCounts{Post: &posts},
+	}
+}).AddScenario(func(c *policytest.Conf) *policytest.Scenario {
+	bin := c.TestBinary("regs-override")
+	// A string's data is its 4-byte length followed by its characters, so
+	// with 36 characters, the last one, which differs, is the 40th byte of
+	// data: the last byte that the key holds per argument after its status.
+	long := "rate-limit-long-xxxxxxxxxxxxxxxxxxx"
+	posts := uint64(2)
+	return &policytest.Scenario{
+		Name:    "repeat a long call, then change its last character",
+		Trigger: regsOverrideReturnStringTrigger(bin, long+"1", long+"1", long+"2"),
+		EventChecker: ec.NewUnorderedEventChecker(
+			returnStringChecker("repeated", bin, long+"1"),
+			returnStringChecker("last character changed", bin, long+"2"),
+		),
+		ActCountChecker: policytest.ActionCounts{Post: &posts},
+	}
+}).RegisterAtInit()
+
 // With a return probe, a post is counted for the selector that matched on
 // return, and not at all if no return selector matched.
 var _ = policytest.NewBuilder("uretprobe-post-stats").WithLabels("uprobes").
