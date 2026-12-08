@@ -1569,3 +1569,67 @@ spec:
 		}
 	}).
 	RegisterAtInit()
+
+// A rateLimit key holds the first 40 bytes of each argument's data, so calls
+// that differ in the 40th byte are not rate limited as repeats.
+var _ = policytest.NewBuilder("uprobe-rate-limit-key-bytes").WithLabels("uprobes").
+	WithSkip(func(si *policytest.SkipInfo) string {
+		if !si.AgentInfo.Probes[bpf.LargeProgsProbe] {
+			return "rateLimit requires large programs"
+		}
+		if !si.AgentInfo.Probes[bpf.CopyFromUserStr] {
+			return "need bpf_copy_from_user_str kfunc support"
+		}
+		return ""
+	}).WithPolicyTemplate(`
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "uprobe-rate-limit-key-bytes"
+spec:
+  uprobes:
+  - path: {{ testBinary "regs-override" }}
+    symbols:
+    - test_return_string
+    args:
+    - index: 0
+      type: "string"
+    selectors:
+    - matchArgs:
+      - index: 0
+        operator: "Equal"
+        values: ["rate-limit-long-xxxxxxxxxxxxxxxxxxx1", "rate-limit-long-xxxxxxxxxxxxxxxxxxx2"]
+      matchActions:
+      - action: Post
+        rateLimit: "1m"
+        rateLimitScope: "global"
+`).AddScenario(func(c *policytest.Conf) *policytest.Scenario {
+	bin := c.TestBinary("regs-override")
+	// A string's data is its 4-byte length followed by its characters, so
+	// with 36 characters, the last one, which differs, is the 40th byte of
+	// data.
+	long := "rate-limit-long-xxxxxxxxxxxxxxxxxxx"
+	values := []string{long + "1", long + "1", long + "2"}
+	var triggers []policytest.CmdTrigger
+	for _, value := range values {
+		triggers = append(triggers, *policytest.NewCmdTrigger(bin, "4", value, value))
+	}
+	checker := func(name, value string) *ec.ProcessUprobeChecker {
+		return ec.NewProcessUprobeChecker(name).
+			WithProcess(ec.NewProcessChecker().WithBinary(sm.Full(bin))).
+			WithSymbol(sm.Full("test_return_string")).
+			WithArgs(ec.NewKprobeArgumentListMatcher().
+				WithOperator(lc.Ordered).
+				WithValues(ec.NewKprobeArgumentChecker().WithStringArg(sm.Full(value))))
+	}
+	posts := uint64(2)
+	return &policytest.Scenario{
+		Name:    "repeat a long call, then change its last character",
+		Trigger: policytest.NewMultiCmdTrigger(triggers).ExpectExitCodes([]int{0, 0, 0}),
+		EventChecker: ec.NewUnorderedEventChecker(
+			checker("repeated", long+"1"),
+			checker("last character changed", long+"2"),
+		),
+		ActCountChecker: policytest.ActionCounts{Post: &posts},
+	}
+}).RegisterAtInit()
