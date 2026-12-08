@@ -24,11 +24,17 @@ const upatchType = "upatch"
 type upatchLoader struct{}
 
 func (upatchLoader) LoadProbe(args LoadProbeArgs) error {
-	opts := &program.LoadOpts{
-		Attach: program.TracingAttach(args.Load, args.BPFDir),
-		Open:   program.TracingOpen(args.Load),
-		Maps:   args.Maps,
+	var attach program.AttachFunc
+	section := strings.TrimPrefix(args.Load.Label, "?")
+	switch {
+	case strings.HasPrefix(section, "kprobe/"), strings.HasPrefix(section, "kretprobe/"):
+		attach = program.KprobeAttach(args.Load, args.BPFDir)
+	case strings.HasPrefix(section, "lsm/"):
+		attach = program.LSMAttach(args.Load, args.BPFDir)
+	default:
+		attach = program.TracingAttach(args.Load, args.BPFDir)
 	}
+	opts := &program.LoadOpts{Attach: attach, Maps: args.Maps}
 	return program.LoadProgramSpec(args.BPFDir, args.Load, args.CollectionSpec, opts, args.Verbose)
 }
 
@@ -55,8 +61,16 @@ func NewUpatchSensor(name string, spec *ebpf.CollectionSpec) (*Sensor, error) {
 	sections := make(map[string]bool)
 	for _, name := range slices.Sorted(maps.Keys(spec.Programs)) {
 		p := spec.Programs[name]
-		if p.Type != ebpf.Tracing ||
-			(p.AttachType != ebpf.AttachTraceFEntry && p.AttachType != ebpf.AttachTraceFExit) {
+		section := strings.TrimPrefix(p.SectionName, "?")
+		retProbe := strings.HasPrefix(section, "kretprobe/")
+		switch {
+		case p.Type == ebpf.Tracing &&
+			(p.AttachType == ebpf.AttachTraceFEntry || p.AttachType == ebpf.AttachTraceFExit):
+		case p.Type == ebpf.Kprobe && p.AttachTo != "" &&
+			(strings.HasPrefix(section, "kprobe/") || retProbe):
+		case p.Type == ebpf.LSM && p.AttachType == ebpf.AttachLSMMac && p.AttachTo != "" &&
+			strings.HasPrefix(section, "lsm/"):
+		default:
 			return nil, fmt.Errorf("unsupported upatch program %q in section %q", name, p.SectionName)
 		}
 		if sections[p.SectionName] {
@@ -64,7 +78,7 @@ func NewUpatchSensor(name string, spec *ebpf.CollectionSpec) (*Sensor, error) {
 		}
 		sections[p.SectionName] = true
 		pinName := fmt.Sprintf("prog-%d", len(sensor.Progs))
-		load := program.Builder(sensor.Name, p.AttachTo, p.SectionName, pinName, upatchType)
+		load := program.Builder(sensor.Name, p.AttachTo, p.SectionName, pinName, upatchType).SetRetProbe(retProbe)
 		sensor.Progs = append(sensor.Progs, load)
 	}
 	for _, name := range slices.Sorted(maps.Keys(spec.Maps)) {
