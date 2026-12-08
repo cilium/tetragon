@@ -240,3 +240,19 @@ generic_fmodret_override(void *ctx)
 	policy_delete(&override_tasks, &id);
 	return (long)ret;
 }
+
+#ifndef SHARED_KPROBE
+/* Another fmod_ret handler can return first and skip the cleanup.
+ * This is because the first fmod_ret program that returns a non-zero
+ * value for a specific hook, skips the rest of fmod_ret programs
+ * (i.e. https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/arch/x86/net/bpf_jit_comp.c#L4253-L4258).
+ */
+__attribute__((section("fexit/security_task_prctl"), used)) int
+generic_fmodret_cleanup(void *ctx)
+{
+	__u64 id = get_current_pid_tgid();
+
+	map_delete_elem(&override_tasks, &id);
+	return 0;
+}
+#endif

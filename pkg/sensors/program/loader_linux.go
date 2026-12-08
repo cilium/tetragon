@@ -40,6 +40,37 @@ func LinkPin(lnk link.Link, bpfDir string, load *Program, extra ...string) error
 	return nil
 }
 
+// AttachPinnedTracingProgram attaches a supporting tracing program, such as
+// an fexit cleanup program for fmod_ret overrides. It clones the source
+// program, pins the clone, and attaches it. It pins the link when supported
+// and returns an unloader for the program and its attachment link.
+func AttachPinnedTracingProgram(bpfDir string, load *Program, source *ebpf.Program, suffix string) (_ unloader.Unloader, err error) {
+	if source == nil {
+		return nil, fmt.Errorf("tracing program %q not loaded", suffix)
+	}
+	prog, err := source.Clone()
+	if err != nil {
+		return nil, err
+	}
+	progUnloader := unloader.ProgUnloader{Prog: prog}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, progUnloader.Unload(prog.IsPinned()))
+		}
+	}()
+	if err := prog.Pin(filepath.Join(bpfDir, load.PinPath, "prog_"+suffix)); err != nil {
+		return nil, err
+	}
+	lnk, err := link.AttachTracing(link.TracingOptions{Program: prog})
+	if err != nil {
+		return nil, err
+	}
+	if err := LinkPin(lnk, bpfDir, load, suffix); err != nil {
+		return nil, errors.Join(err, lnk.Close())
+	}
+	return unloader.ChainUnloader{progUnloader, unloader.LinkUnloader{Link: lnk}}, nil
+}
+
 func RawAttachWithFlags(targetFD int, flags uint32) AttachFunc {
 	return func(_ *ebpf.Collection, _ *ebpf.CollectionSpec,
 		prog *ebpf.Program, spec *ebpf.ProgramSpec) (unloader.Unloader, error) {
@@ -135,23 +166,19 @@ func disableProg(coll *ebpf.CollectionSpec, name string) {
 
 func KprobeOpen(load *Program) OpenFunc {
 	return func(coll *ebpf.CollectionSpec) error {
-		// The generic_kprobe_override program is part of bpf_generic_kprobe.o object,
-		// so let's disable it if the override is not configured. Otherwise it gets
-		// loaded and bpftool will show it.
-		if !load.Override {
+		if !load.Override || load.OverrideFmodRet {
 			disableProg(coll, "generic_kprobe_override")
-			disableProg(coll, "generic_fmodret_override")
-		} else {
-			if load.OverrideFmodRet {
-				spec, ok := coll.Programs["generic_fmodret_override"]
-				if !ok {
-					return errors.New("failed to find generic_fmodret_override")
-				}
-				spec.AttachTo = load.Attach
-				disableProg(coll, "generic_kprobe_override")
-			} else {
-				disableProg(coll, "generic_fmodret_override")
+		}
+		for _, name := range []string{"generic_fmodret_override", "generic_fmodret_cleanup"} {
+			if !load.Override || !load.OverrideFmodRet {
+				disableProg(coll, name)
+				continue
 			}
+			spec := coll.Programs[name]
+			if spec == nil {
+				return fmt.Errorf("failed to find %s", name)
+			}
+			spec.AttachTo = load.Attach
 		}
 		return nil
 	}
@@ -269,10 +296,16 @@ func fmodretAttachOverride(load *Program, bpfDir string,
 func KprobeAttach(load *Program, bpfDir string) AttachFunc {
 	return func(coll *ebpf.Collection, collSpec *ebpf.CollectionSpec,
 		prog *ebpf.Program, spec *ebpf.ProgramSpec) (unloader.Unloader, error) {
+		var cleanup unloader.Unloader
 		if load.Override {
 			if load.OverrideFmodRet {
+				var err error
+				cleanup, err = AttachPinnedTracingProgram(bpfDir, load, coll.Programs["generic_fmodret_cleanup"], "cleanup")
+				if err != nil {
+					return nil, errors.Join(fmt.Errorf("attaching generic_fmodret_cleanup: %w", err), prog.Close())
+				}
 				if err := fmodretAttachOverride(load, bpfDir, coll, collSpec); err != nil {
-					return nil, err
+					return nil, errors.Join(err, cleanup.Unload(true), prog.Close())
 				}
 			} else {
 				if err := kprobeAttachOverride(load, bpfDir, coll, collSpec); err != nil {
@@ -281,7 +314,16 @@ func KprobeAttach(load *Program, bpfDir string) AttachFunc {
 			}
 		}
 
-		return kprobeAttach(load, prog, spec, load.Attach, bpfDir)
+		u, err := kprobeAttach(load, prog, spec, load.Attach, bpfDir)
+		if cleanup != nil {
+			overrides := unloader.ChainUnloader{cleanup, load.unloaderOverride}
+			if err != nil {
+				load.unloaderOverride = nil
+				return nil, errors.Join(err, overrides.Unload(true), prog.Close())
+			}
+			load.unloaderOverride = overrides
+		}
+		return u, err
 	}
 }
 
