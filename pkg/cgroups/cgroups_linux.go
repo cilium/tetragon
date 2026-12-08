@@ -18,8 +18,10 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/cilium/ebpf"
 	"golang.org/x/sys/unix"
 
+	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/logger/logfields"
 
 	"github.com/cilium/tetragon/pkg/defaults"
@@ -729,8 +731,61 @@ func HostCgroupRoot() (string, error) {
 	return "", fmt.Errorf("failed to set cgroup root: %w", err)
 }
 
+var (
+	// Cached handle to the pinned tg_proc_scan_pid_cgroupid map, so that
+	// lookups during the procfs walk do not have to re-open the pin each time.
+	procScanPidCgroupIDMapMu sync.Mutex
+	procScanPidCgroupIDMap   *ebpf.Map
+)
+
+func procScanPidCgroupIDMapPath() string {
+	return filepath.Join(bpf.MapPrefixPath(), ProcScanPidCgroupIDMapName)
+}
+
+// closeProcScanPidCgroupIDMapLocked must be called with procScanPidCgroupIDMapMu held.
+func closeProcScanPidCgroupIDMapLocked() {
+	if procScanPidCgroupIDMap != nil {
+		procScanPidCgroupIDMap.Close()
+		procScanPidCgroupIDMap = nil
+	}
+}
+
+// cgroupIDFromProcScanPidCgroupIDMap looks up the cgroup id of pid in the BPF map
+// populated by the base sensor when /proc/<pid>/comm is read.
+func cgroupIDFromProcScanPidCgroupIDMap(pid uint32) (uint64, bool) {
+	procScanPidCgroupIDMapMu.Lock()
+	defer procScanPidCgroupIDMapMu.Unlock()
+
+	if procScanPidCgroupIDMap == nil {
+		m, err := ebpf.LoadPinnedMap(procScanPidCgroupIDMapPath(), nil)
+		if err != nil {
+			return 0, false
+		}
+		procScanPidCgroupIDMap = m
+	}
+
+	var cgID uint64
+	if err := procScanPidCgroupIDMap.Lookup(pid, &cgID); err != nil || cgID == 0 {
+		// The cached handle may refer to a map that is no longer pinned
+		// (e.g., the base sensor was reloaded), so re-open it on the next call.
+		closeProcScanPidCgroupIDMapLocked()
+		return 0, false
+	}
+	return cgID, true
+}
+
 // CgroupIDFromPID returns the cgroup id for a given pid.
+//
+// It first checks the tg_proc_scan_pid_cgroupid BPF map, and falls back to
+// reading /proc/<pid>/cgroup if there is no entry for pid.
 func CgroupIDFromPID(pid uint32) (uint64, error) {
+	if cgID, ok := cgroupIDFromProcScanPidCgroupIDMap(pid); ok {
+		return cgID, nil
+	}
+	return cgroupIDFromPIDProcFS(pid)
+}
+
+func cgroupIDFromPIDProcFS(pid uint32) (uint64, error) {
 	cgroupFile := fmt.Sprintf("%s/%d/cgroup", option.Config.ProcFS, pid)
 	data, err := os.ReadFile(cgroupFile)
 	if err != nil {
