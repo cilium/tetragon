@@ -116,7 +116,7 @@ var (
 
 	ErrMetricsMap = program.MapBuilder(errmetrics.MapName, Execve)
 
-	ProcScanPidCgroupIDMap = program.MapBuilder(cgroups.ProcScanPidCgroupIDMapName, ProcTaskName)
+	ProcScanPidCgroupIDMap = program.MapBuilder(cgroups.ProcScanPidCgroupIDMapName, ProcTaskName, BpfProcScan)
 )
 
 func procTaskNameProgram() *program.Program {

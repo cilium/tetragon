@@ -10,6 +10,7 @@
 #include "bpf_task.h"
 #include "process.h"
 #include "bpf_process_event.h"
+#include "bpf_proc_scan_pid_cgroupid.h"
 
 char _license[] __attribute__((section("license"), used)) = "Dual BSD/GPL";
 
@@ -268,6 +269,8 @@ proc_scan_task(struct task_struct *task __arg_trusted, struct proc_scan_heap *he
 	const struct cred *cred;
 	__u32 pid, flags = 0;
 	long err;
+
+	proc_scan_update_pid_cgroupid(task);
 
 	pid = BPF_CORE_READ(task, tgid);
 

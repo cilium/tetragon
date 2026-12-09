@@ -38,7 +38,7 @@ func GetDefaultPrograms() []*program.Program {
 	if BPFProcScanEnabled() {
 		progs = append(progs, BpfProcScan)
 	}
-	if !config.EnableRhel7Progs() {
+	if !config.EnableRhel7Progs() && !BPFProcScanEnabled() {
 		progs = append(progs, ProcTaskName)
 	}
 	return progs
