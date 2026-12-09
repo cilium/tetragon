@@ -232,7 +232,7 @@ jobs:
     # Pins the OIDC token subject to repo:cilium/tetragon:environment:release,
     # which is the identity federated with the Quay robot account.
     environment:
-      name: release
+      name: release-helm
       deployment: false
     runs-on: ubuntu-26.04
     permissions:
