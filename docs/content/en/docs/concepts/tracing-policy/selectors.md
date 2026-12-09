@@ -1780,7 +1780,6 @@ generate any event about that.
 
 ```yaml
 - call: "sys_openat"
-  return: true
   syscall: true
   args:
   - index: 0
@@ -1788,9 +1787,6 @@ generate any event about that.
   - index: 1
     type: "string"
   - index: 2
-    type: "int"
-  returnArg:
-    index: 0
     type: "int"
   selectors:
   - matchPIDs:
