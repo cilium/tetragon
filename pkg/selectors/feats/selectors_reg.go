@@ -23,6 +23,36 @@ import (
 // RegisterPolicyHooks, RegisterFeatureRule and RegisterGlobalFeatureRule,
 // which must only be called from init() functions.
 
+func init() {
+	// Rules for all sections. The sections and their rules are registered
+	// by the init() of their sensor.
+	RegisterGlobalFeatureRule(FeatureRule{
+		Desc:  "SubString operator",
+		Match: MatchOperator(selectors.SelectorOpSubString),
+		Feats: []bpf.FeatureProbe{bpf.SubStringKfuncFeature},
+	})
+	RegisterGlobalFeatureRule(FeatureRule{
+		Desc:  "SubStringIgnCase operator",
+		Match: MatchOperator(selectors.SelectorOpSubStringIgnCase),
+		Feats: []bpf.FeatureProbe{bpf.SubStringCaseKfuncFeature},
+	})
+	// The BPF code that evaluates CEL filters uses BPF-to-BPF calls and is
+	// only in the large programs, which would otherwise handle the filter as
+	// a regular argument filter, so its selector would never match.
+	RegisterGlobalFeatureRule(FeatureRule{
+		Desc:  "matchCEL selector or CelExpr operator",
+		Match: AnyOf(selectors.HasMatchCEL, MatchOperator(selectors.SelectorOpCelExpr)),
+		Feats: []bpf.FeatureProbe{LargeProgsEnabledFeature, bpf.MixBPFAndTailCallsFeature},
+	})
+	// The small BPF programs don't send signals at all, so these actions
+	// would silently do nothing.
+	RegisterGlobalFeatureRule(FeatureRule{
+		Desc:  "Sigkill or Signal action",
+		Match: selectors.HasSignalAction,
+		Feats: []bpf.FeatureProbe{LargeProgsEnabledFeature, bpf.SignalHelperFeature},
+	})
+}
+
 // LargeProgsEnabledFeature reports whether the agent loads the large BPF
 // programs. It is not one of the bpf.FeatureProbes: unlike
 // bpf.LargeProgsFeature, which reports whether the kernel supports them, it

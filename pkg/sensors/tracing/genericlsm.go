@@ -18,6 +18,8 @@ import (
 	"github.com/cilium/ebpf"
 	ciliumbtf "github.com/cilium/ebpf/btf"
 
+	"github.com/cilium/tetragon/pkg/selectors/feats"
+
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 
 	tetragonapi "github.com/cilium/tetragon/pkg/api"
@@ -48,12 +50,21 @@ type observerLsmSensor struct {
 	name string
 }
 
+// sectionLsmHooks is the section of the policy spec with the lsm hooks, see
+// RegisterPolicyHooks.
+const sectionLsmHooks = "lsmhooks"
+
 func init() {
 	lsm := &observerLsmSensor{
 		name: "lsm sensor",
 	}
 	sensors.RegisterProbeType("generic_lsm", lsm)
 	observer.RegisterEventHandlerAtInit(ops.MSG_OP_GENERIC_LSM, handleGenericLsm)
+	feats.RegisterPolicyHooks(sectionLsmHooks, func(spec *v1alpha1.TracingPolicySpec) []feats.PolicyHook {
+		return feats.HooksOf(spec.LsmHooks, func(lsm *v1alpha1.LsmHookSpec) (string, []v1alpha1.KProbeSelector) {
+			return lsm.Hook, lsm.Selectors
+		})
+	})
 }
 
 var (
@@ -452,7 +463,7 @@ func createGenericLsmSensor(
 	var selectorStatsBase uint32
 	dups := NewDupInstance()
 	for _, hook := range lsmHooks {
-		if err := validateSubStringSelectorFeatures(hook.Selectors); err != nil {
+		if err := feats.ParseSelectorsObj(sectionLsmHooks, &hook, hook.Selectors).Validate(); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 

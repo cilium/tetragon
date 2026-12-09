@@ -11,6 +11,7 @@ import (
 
 	"github.com/cilium/tetragon/pkg/idtable"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
+	"github.com/cilium/tetragon/pkg/selectors/feats"
 	"github.com/cilium/tetragon/pkg/sensors"
 	"github.com/cilium/tetragon/pkg/sensors/program"
 )
@@ -23,11 +24,20 @@ type observerFentrySensor struct {
 	name string
 }
 
+// sectionFentries is the section of the policy spec with the fentries, see
+// RegisterPolicyHooks.
+const sectionFentries = "fentries"
+
 func init() {
 	fentry := &observerFentrySensor{
 		name: "fentrry sensor",
 	}
 	sensors.RegisterProbeType("generic_fentry", fentry)
+	feats.RegisterPolicyHooks(sectionFentries, func(spec *v1alpha1.TracingPolicySpec) []feats.PolicyHook {
+		return feats.HooksOf(spec.Fentries, func(fe *v1alpha1.KProbeSpec) (string, []v1alpha1.KProbeSelector) {
+			return fe.Call, fe.Selectors
+		})
+	})
 }
 
 func createGenericFentrySensor(
