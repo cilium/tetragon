@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -70,14 +71,28 @@ func runGoTests(
 		results = append(results, result)
 	}
 
+	test2json := ""
+	if rcnf.detailedResults {
+		test2json, err = resolveTest2json(ctx)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to resolve test2json, falling back to simple results: %v\n", err)
+		}
+	}
+
 	var out runTestsResults
 	w := new(tabwriter.Writer)
 	w.Init(os.Stdout, 0, 8, 0, '\t', 0)
 	for _, res := range results {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		// NB: res.Skip means that the test was never executed, so we cannot print detailed
 		// results.
-		if rcnf.detailedResults && res.Outfile != "" && !res.Skip {
-			updateResultsDetailed(w, &res, &out)
+		if test2json != "" && res.Outfile != "" && !res.Skip {
+			updateResultsDetailed(ctx, w, test2json, &res, &out)
 		} else {
 			updateResultsSimple(w, &res, &out)
 		}
@@ -112,8 +127,30 @@ type TestEvent struct {
 	Output  string
 }
 
-func updateResultsDetailed(w io.Writer, res *vmtests.Result, out *runTestsResults) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+// resolveTest2json returns the path of the test2json binary. Since Go 1.25,
+// test2json is no longer prebuilt, so "go tool" builds it on first use, and,
+// if go.mod requires a newer Go than the local one, it also downloads that
+// toolchain first. Do this once, with a generous timeout, instead of paying
+// that cost (or timing out) for every test.
+func resolveTest2json(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "go", "tool", "-n", "test2json")
+	cmd.Stderr = os.Stderr
+	output, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("go tool -n test2json: %w", err)
+	}
+	path := string(bytes.TrimSpace(output))
+	if path == "" {
+		return "", errors.New("go tool -n test2json returned an empty path")
+	}
+	return path, nil
+}
+
+func updateResultsDetailed(ctx context.Context, w io.Writer, test2json string, res *vmtests.Result, out *runTestsResults) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	f, err := os.Open(res.Outfile)
@@ -124,10 +161,8 @@ func updateResultsDetailed(w io.Writer, res *vmtests.Result, out *runTestsResult
 	}
 	defer f.Close()
 
-	prog := "go"
 	// NB: we need -t to enable timestamps and get the Elapsed field
-	args := []string{"tool", "test2json", "-t"}
-	cmd := exec.CommandContext(ctx, prog, args...)
+	cmd := exec.CommandContext(ctx, test2json, "-t")
 	cmd.Stdin = f
 	output, err := cmd.CombinedOutput()
 	if err != nil {
