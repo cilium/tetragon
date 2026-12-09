@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/cilium/tetragon/pkg/bpf"
+
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 	"github.com/cilium/tetragon/pkg/policyconf"
 	"github.com/cilium/tetragon/pkg/policyfilter"
@@ -155,7 +157,11 @@ spec:
         argNewSymbol: uprobe_test_lib_first_target
 `)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "only a single uprobe symbol can be redirected")
+	if bpf.HasUprobeRegsChange() {
+		require.Contains(t, err.Error(), "only a single uprobe symbol can be redirected")
+	} else {
+		require.Contains(t, err.Error(), "missing kernel support for required bpf features: uprobe_regs_change")
+	}
 }
 
 func TestUprobeReturnOverrideValidation(t *testing.T) {
