@@ -70,11 +70,12 @@ func TestValidateSubStringSelectorFeatures(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			require.NoError(t, appendMacrosSelectors(test.selectorSpecs, test.macros))
-			err := validateSubStringSelectorFeatures(test.selectorSpecs)
+			err := ParseSelectorsObj(sectionKprobes, &v1alpha1.KProbeSpec{Call: "dentry_open"}, test.selectorSpecs).Validate()
 			if bpf.HasKfunc(test.kfunc) {
 				require.NoError(t, err)
 			} else {
-				require.EqualError(t, err, "can't use "+test.operator+" operator, no kernel support")
+				require.EqualError(t, err, "selectors[0]: missing kernel support for required bpf features: "+
+					test.kfunc+" ("+test.operator+" operator)")
 			}
 			require.Equal(t, test.operator, test.selectorSpecs[0].MatchArgs[0].Operator)
 		})
@@ -157,7 +158,7 @@ func TestValidateSignalActionsSmallProgs(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			err := checkCrd(t, "apiVersion: cilium.io/v1alpha1\nkind: TracingPolicy\nmetadata:\n  name: signal-actions\nspec:"+test.spec+"\n")
 			if test.wantErr {
-				require.ErrorContains(t, err, "sigkill and signal actions require large progs support")
+				require.ErrorContains(t, err, "missing kernel support for required bpf features: "+LargeProgsEnabledFeature.Name)
 			} else {
 				require.NoError(t, err)
 			}

@@ -23,11 +23,20 @@ type observerFentrySensor struct {
 	name string
 }
 
+// sectionFentries is the section of the policy spec with the fentries, see
+// RegisterPolicyHooks.
+const sectionFentries = "fentries"
+
 func init() {
 	fentry := &observerFentrySensor{
 		name: "fentrry sensor",
 	}
 	sensors.RegisterProbeType("generic_fentry", fentry)
+	RegisterPolicyHooks(sectionFentries, func(spec *v1alpha1.TracingPolicySpec) []PolicyHook {
+		return HooksOf(spec.Fentries, func(fe *v1alpha1.KProbeSpec) (string, []v1alpha1.KProbeSelector) {
+			return fe.Call, fe.Selectors
+		})
+	})
 }
 
 func createGenericFentrySensor(
