@@ -229,7 +229,7 @@ jobs:
     if: ${{ needs.build-and-push.outputs.chart-version }}
     name: Push Helm Chart to OCI
     needs: build-and-push
-    # Pins the OIDC token subject to repo:cilium/tetragon:environment:release,
+    # Pins the OIDC token subject to repo:cilium/tetragon:environment:release-helm,
     # which is the identity federated with the Quay robot account.
     environment:
       name: release-helm
@@ -244,15 +244,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Quay's registry endpoint only accepts credentials or a JWT signed by
-      # Quay itself, so the GitHub OIDC token cannot be used as the registry
-      # password directly. Trade it for a short lived robot token first.
-      #
-      # Because the job references an environment, the subject of the token is
-      # repo:cilium@21054566/tetragon@473137633:environment:release, the
-      # immutable form that carries the owner and repository ids. That is the
-      # identity federated with the robot account on the Quay side, so renaming
-      # the environment breaks the login.
+      # Same token exchange as in build-and-push, but the subject here is
+      # repo:cilium@21054566/tetragon@473137633:environment:release-helm.
       - name: Get a quay.io robot token via OIDC
         id: registry-token
         env:
@@ -292,7 +285,8 @@ jobs:
           COSIGN_EXPERIMENTAL: "true"
           CHART_VERSION: ${{ needs.build-and-push.outputs.chart-version }}
         run: |
-          if ! out="$(helm pull oci://quay.io/cilium/charts/tetragon --version "${CHART_VERSION}" -d "$(mktemp -d)" 2>&1)"; then
+          # helm show chart prints the Digest: line on stderr.
+          if ! out="$(helm show chart oci://quay.io/cilium/charts/tetragon --version "${CHART_VERSION}" 2>&1 >/dev/null)"; then
             helm package install/kubernetes/tetragon
             out="$(helm push "tetragon-${CHART_VERSION}.tgz" oci://quay.io/cilium/charts 2>&1)"
           fi
