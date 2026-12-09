@@ -16,11 +16,20 @@ feedback:
   reactions: false
 
 workflows:
+  ariane-ci.yaml:
+    # We want to run these ariane workflows also on PRs that only change other
+    # workflows. This is normally not the case, so explicitly opt-in to all
+    # changes.
+    paths-regex: .*
   build-images-ci.yml:
+    paths-regex: .*
     paths-ignore-regex: ^docs/
   run-e2e-tests.yaml:
+    paths-regex: .*
     paths-ignore-regex: ^docs/
   integration-test.yaml:
+    paths-regex: .*
     paths-ignore-regex: ^docs/
   tetragon-rthook-pr.yaml:
+    paths-regex: .*
     paths-ignore-regex: ^docs/
