@@ -2568,7 +2568,6 @@ rate_limit(__u64 ratelimit_interval, __u64 ratelimit_scope, struct msg_generic_k
 	ro_heap = map_lookup_elem(&heap_ro_zero, &zero);
 
 	key->func_id = e->func_id;
-	key->action = e->action;
 	switch (ratelimit_scope) {
 	case ACTION_RATE_LIMIT_SCOPE_THREAD:
 		key->tid = e->tid;

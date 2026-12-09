@@ -31,7 +31,6 @@ _Static_assert((MAX_POSSIBLE_ARGS - 1) * KEY_BYTES_PER_ARG <= 0xff,
 
 struct ratelimit_key {
 	__u64 func_id;
-	__u64 action;
 	__u64 tid;
 	__u8 data[MAX_POSSIBLE_ARGS * KEY_BYTES_PER_ARG];
 };
