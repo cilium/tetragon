@@ -227,7 +227,7 @@ jobs:
 
   helm-chart:
     if: ${{ needs.build-and-push.outputs.chart-version }}
-    name: Push OCI Helm Chart
+    name: Push Helm Chart to OCI
     needs: build-and-push
     # Pins the OIDC token subject to repo:cilium/tetragon:environment:release,
     # which is the identity federated with the Quay robot account.
