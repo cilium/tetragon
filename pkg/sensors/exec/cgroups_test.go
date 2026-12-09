@@ -1438,6 +1438,13 @@ func TestProcScanPidCgroupID(t *testing.T) {
 	testutils.CaptureLog(t, logger.GetLogger())
 
 	option.Config.HubbleLib = tus.Conf().TetragonLib
+
+	// With the BPF proc scan the map is filled by the scan, and the
+	// proc_task_name hook this test relies on is not loaded.
+	disableBpfProcScan := option.Config.DisableBpfProcScan
+	option.Config.DisableBpfProcScan = true
+	t.Cleanup(func() { option.Config.DisableBpfProcScan = disableBpfProcScan })
+
 	tus.LoadInitialSensor(t)
 	require.NoError(t, confmap.UpdateTgRuntimeConf(bpf.MapPrefixPath(), os.Getpid()))
 
