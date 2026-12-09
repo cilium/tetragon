@@ -225,7 +225,7 @@ jobs:
           cd image-digest/
           find -type f | sort | xargs -d '\n' cat
 
-  helm-chart:
+  helm-chart-oci:
     if: ${{ needs.build-and-push.outputs.chart-version }}
     name: Push Helm Chart to OCI
     needs: build-and-push
