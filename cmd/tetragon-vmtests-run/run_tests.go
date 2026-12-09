@@ -110,7 +110,7 @@ func updateResultsDetailed(w io.Writer, res *vmtests.Result, out *runTestsResult
 
 	f, err := os.Open(res.Outfile)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error openning %s: %v", res.Outfile, res)
+		fmt.Fprintf(os.Stderr, "Error opening %s: %v\n", res.Outfile, err)
 		updateResultsSimple(w, res, out)
 		return
 	}
@@ -123,7 +123,7 @@ func updateResultsDetailed(w io.Writer, res *vmtests.Result, out *runTestsResult
 	cmd.Stdin = f
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error executing test2json: %v", res)
+		fmt.Fprintf(os.Stderr, "Error executing test2json on %s: %v\n", res.Outfile, err)
 		updateResultsSimple(w, res, out)
 		return
 	}
@@ -147,7 +147,7 @@ func updateResultsDetailed(w io.Writer, res *vmtests.Result, out *runTestsResult
 		line := scanner.Bytes()
 		err := json.Unmarshal(line, &tevent)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error parsing: '%s': %v, bailing out", line, err)
+			fmt.Fprintf(os.Stderr, "Error parsing: '%s': %v, bailing out\n", line, err)
 			updateResultsSimple(w, res, out)
 			return
 		}
@@ -177,7 +177,7 @@ func updateResultsDetailed(w io.Writer, res *vmtests.Result, out *runTestsResult
 	}
 
 	if err := scanner.Err(); err != nil {
-		fmt.Fprintf(os.Stderr, "Scanner failed: %v, bailing out", err)
+		fmt.Fprintf(os.Stderr, "Scanner failed: %v, bailing out\n", err)
 		updateResultsSimple(w, res, out)
 		return
 	}
