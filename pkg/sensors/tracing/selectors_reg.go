@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright Authors of Tetragon
+
+//go:build !windows
+
+package tracing
+
+import (
+	"github.com/cilium/tetragon/pkg/bpf"
+	"github.com/cilium/tetragon/pkg/config"
+	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
+	"github.com/cilium/tetragon/pkg/selectors"
+)
+
+// The bpf features required by selectors are described by FeatureRules, kept
+// in a registry together with the sections of the policy spec they apply to
+// and the functions listing the hooks of each section (see
+// RegisterPolicyHooks).
+//
+// The OSS rules for all sections are registered by the init() below, and
+// each OSS sensor registers its sections and their rules from its own
+// init(). Other modules, e.g. with sensors of their own, can do the same with
+// RegisterPolicyHooks, RegisterFeatureRule and RegisterGlobalFeatureRule,
+// which must only be called from init() functions.
+
+// LargeProgsEnabledFeature reports whether the agent loads the large BPF
+// programs. It is not one of the bpf.FeatureProbes: unlike
+// bpf.LargeProgsFeature, which reports whether the kernel supports them, it
+// also depends on --force-small-progs.
+var LargeProgsEnabledFeature = bpf.FeatureProbe{Name: "large_progs_enabled", Fn: config.EnableLargeProgs}
+
+// Kfuncs returns in-place FeatureProbes checking for the availability of the
+// given kfuncs.
+func Kfuncs(names ...string) []bpf.FeatureProbe {
+	feats := make([]bpf.FeatureProbe, 0, len(names))
+	for _, name := range names {
+		feats = append(feats, bpf.FeatureProbe{
+			Name: name,
+			Fn:   func() bool { return bpf.HasKfunc(name) },
+		})
+	}
+	return feats
+}
+
+// SelectorMatcher reports whether selectors use some construct. The
+// selectors.Has* helpers can be used as matchers.
+type SelectorMatcher func(sels []v1alpha1.KProbeSelector) bool
+
+// MatchOperator matches selectors using the op operator, e.g.
+// selectors.SelectorOpSubString.
+func MatchOperator(op uint32) SelectorMatcher {
+	return func(sels []v1alpha1.KProbeSelector) bool {
+		return selectors.HasOperator(sels, op)
+	}
+}
+
+// AnyOf matches selectors matched by any of matchers.
+func AnyOf(matchers ...SelectorMatcher) SelectorMatcher {
+	return func(sels []v1alpha1.KProbeSelector) bool {
+		for _, m := range matchers {
+			if m(sels) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// AllOf matches selectors matched by all of matchers.
+func AllOf(matchers ...SelectorMatcher) SelectorMatcher {
+	return func(sels []v1alpha1.KProbeSelector) bool {
+		for _, m := range matchers {
+			if !m(sels) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+// FeatureRule states that a selector matched by Match, of a hook accepted by
+// Hook, requires Feats.
+type FeatureRule struct {
+	// Desc describes what the selector uses, e.g. "SubString operator". It
+	// is shown as the reason the features are required, and must be unique.
+	Desc string
+	// Hook, if set, restricts the rule to the hooks whose spec, e.g. a
+	// *v1alpha1.KProbeSpec, it returns true for.
+	Hook  func(spec any) bool
+	Match SelectorMatcher
+	Feats []bpf.FeatureProbe
+}
+
+// PolicyHook is a hook of a tracing policy, with its selectors.
+type PolicyHook struct {
+	// Index is the index of the hook in its section of the policy spec.
+	Index int
+	// Name identifies the hook in its section, e.g. the kprobe call.
+	Name string
+	// Spec is the spec of the hook, e.g. a *v1alpha1.KProbeSpec, passed to
+	// the FeatureRule.Hook filters.
+	Spec      any
+	Selectors []v1alpha1.KProbeSelector
+}
+
+// PolicyHooksFunc lists the hooks of a section of a policy spec, e.g. its
+// kprobes. Register it with RegisterPolicyHooks.
+type PolicyHooksFunc func(spec *v1alpha1.TracingPolicySpec) []PolicyHook
+
+// HooksOf returns a PolicyHook for each item of a section of the policy spec,
+// e.g. spec.KProbes, with the name and the selectors fn returns for it. The
+// Spec of each hook points to its item, e.g. a *v1alpha1.KProbeSpec. It is
+// meant to write PolicyHooksFuncs.
+func HooksOf[T any](items []T, fn func(item *T) (name string, sels []v1alpha1.KProbeSelector)) []PolicyHook {
+	hooks := make([]PolicyHook, 0, len(items))
+	for i := range items {
+		item := &items[i]
+		name, sels := fn(item)
+		hooks = append(hooks, PolicyHook{Index: i, Name: name, Spec: item, Selectors: sels})
+	}
+	return hooks
+}
+
+type policyHooks struct {
+	section string
+	fn      PolicyHooksFunc
+}
+
+// featureRegistry holds the registered sections with their policy hooks, and
+// the rules.
+type featureRegistry struct {
+	policyHooks  []policyHooks
+	globalRules  []FeatureRule
+	sectionRules map[string][]FeatureRule
+}
+
+var registry = featureRegistry{sectionRules: map[string][]FeatureRule{}}
+
+// RegisterPolicyHooks registers a section of the policy spec, e.g. "kprobes",
+// with the function listing its hooks, see ParsePolicyFeatures. Rules can
+// then be registered for the section. It must be called from init().
+func RegisterPolicyHooks(section string, fn PolicyHooksFunc) {
+	registry.policyHooks = append(registry.policyHooks, policyHooks{section: section, fn: fn})
+}
+
+// RegisterGlobalFeatureRule registers a rule for the hooks of every section.
+// It must be called from init().
+func RegisterGlobalFeatureRule(rule FeatureRule) {
+	registry.globalRules = append(registry.globalRules, rule)
+}
+
+// RegisterFeatureRule registers a rule for the hooks of a section of the
+// policy spec, registered with RegisterPolicyHooks. It must be called from
+// init().
+func RegisterFeatureRule(section string, rule FeatureRule) {
+	registry.sectionRules[section] = append(registry.sectionRules[section], rule)
+}
