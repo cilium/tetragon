@@ -350,3 +350,24 @@ func TestGetCgroupIdFromPath(t *testing.T) {
 	// Log data useful to inspect different hierarchies
 	t.Logf("\ncgroup.Path=%s cgroup.ID=%d\n", path, id)
 }
+
+// We can't reliably check for the actual root namespace, as this test
+// might run inside a container. But we can pass a desired inode
+// number and check the comparison against that inode number.
+func TestCheckCgroupNamespace(t *testing.T) {
+	nsPath := filepath.Join(t.TempDir(), "cgroup")
+	require.NoError(t, os.WriteFile(nsPath, nil, 0o600))
+
+	var st unix.Stat_t
+	require.NoError(t, unix.Stat(nsPath, &st))
+
+	// the inode is the initial namespace one
+	require.NoError(t, checkCgroupNamespace(nsPath, st.Ino))
+
+	// any other inode is a cgroup namespace of its own
+	err := checkCgroupNamespace(nsPath, st.Ino+1)
+	require.EqualError(t, err, "tetragon is running in its own cgroup namespace")
+
+	// kernels without cgroup namespaces have no ns file
+	require.NoError(t, checkCgroupNamespace(filepath.Join(t.TempDir(), "missing"), st.Ino))
+}
