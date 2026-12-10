@@ -8,6 +8,7 @@ package tests
 import (
 	"fmt"
 	"math"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	ec "github.com/cilium/tetragon/api/v1/tetragon/codegen/eventchecker"
 	"github.com/cilium/tetragon/pkg/bpf"
 	telf "github.com/cilium/tetragon/pkg/elf"
+	"github.com/cilium/tetragon/pkg/elf/ldso"
 	lc "github.com/cilium/tetragon/pkg/matchers/listmatcher"
 	sm "github.com/cilium/tetragon/pkg/matchers/stringmatcher"
 	"github.com/cilium/tetragon/pkg/testutils/policytest"
@@ -1221,6 +1223,64 @@ spec:
 	overrideCount := uint64(3)
 	return &policytest.Scenario{
 		Name:         "check calls were overridden with symbol loaded by SO",
+		Trigger:      policytest.NewCmdTrigger(bin).ExpectExitCode(33), // 1 + 11 + 21
+		EventChecker: ec.NewUnorderedEventChecker(upChecker),
+		ActCountChecker: policytest.ActionCounts{
+			Override: &overrideCount,
+		},
+	}
+}).RegisterAtInit()
+
+// Same as uprobe-override-new-symbol-so, for a musl binary: libc is the
+// program interpreter (e.g. /lib/ld-musl-x86_64.so.1), and the replacement
+// library is loaded with musl's dlopen(). The library is built with musl too,
+// as a glibc one would depend on libc.so.6.
+var _ = policytest.NewBuilder("uprobe-override-new-symbol-so-musl").WithLabels("uprobes").WithPolicyTemplate(`
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "uprobe-override-new-symbol-so-musl"
+spec:
+  uprobes:
+  - path: {{ testBinary "uprobe-simple-musl" }}
+    symbols:
+    - "pizza"
+    - "lasagna"
+    - "maccheroni"
+    selectors:
+    - matchActions:
+      - action: Override
+        argNewSymbol: uprobe_test_lib_pizza
+        sopath: {{ testBinary "libuprobe-musl.so" }}
+`).WithSkip(func(si *policytest.SkipInfo) string {
+	if !si.AgentInfo.Probes[bpf.UprobeRegsChangeProbe] {
+		return "uprobes cannot change registers"
+	}
+
+	if !si.AgentInfo.Probes[bpf.CopyFromUserStr] {
+		return "SubString operator requires bpf_copy_from_user_str kfunc"
+	}
+
+	// tester-progs are built without musl binaries if no musl toolchain
+	// is available, and they need the musl dynamic loader to run.
+	if _, err := os.Stat(si.TestBinary("libuprobe-musl.so")); err != nil {
+		return fmt.Sprintf("musl test library not available: %v", err)
+	}
+	_, f, err := ldso.ResolveInterpreter(ldso.HostRoot(), si.TestBinary("uprobe-simple-musl"))
+	if err != nil {
+		return fmt.Sprintf("musl test binary cannot run: %v", err)
+	}
+	f.Close()
+	return ""
+}).AddScenario(func(c *policytest.Conf) *policytest.Scenario {
+	bin := c.TestBinary("uprobe-simple-musl")
+	upChecker := ec.NewProcessUprobeChecker("uprobe-simple-musl").
+		WithProcess(ec.NewProcessChecker().
+			WithBinary(sm.Full(bin)))
+
+	overrideCount := uint64(3)
+	return &policytest.Scenario{
+		Name:         "check calls of a musl binary were overridden with symbol loaded by SO",
 		Trigger:      policytest.NewCmdTrigger(bin).ExpectExitCode(33), // 1 + 11 + 21
 		EventChecker: ec.NewUnorderedEventChecker(upChecker),
 		ActCountChecker: policytest.ActionCounts{

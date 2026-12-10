@@ -60,6 +60,16 @@ LIBS =	libuprobe.so \
 	libuprobe-arg-target-2.so \
 	libtester.so
 
+# musl variants of some programs, to test musl specific code paths (e.g. the
+# uprobe sopath override resolving libc through the program interpreter).
+# They are built only if a musl toolchain is available, e.g. musl-gcc from
+# Debian's musl-tools; tests using them are expected to skip otherwise.
+MUSL_GCC ?= musl-gcc
+ifneq ($(shell command -v $(MUSL_GCC) 2>/dev/null),)
+PROGS += uprobe-simple-musl
+LIBS += libuprobe-musl.so
+endif
+
 all: $(PROGS)
 	chmod -R go-w .
 
@@ -104,6 +114,12 @@ libuprobe.so: uprobe-lib.c uprobe-big-struct.h
 
 uprobe-selector-targets-1 uprobe-selector-targets-2: uprobe-selector-targets.c libuprobe.so
 	$(GCC) -Wall $< -o $@ -L . -luprobe -Wl,-rpath,'$$ORIGIN'
+
+libuprobe-musl.so: uprobe-lib.c uprobe-big-struct.h
+	$(MUSL_GCC) -Wall -fPIC $< -o $@ -shared
+
+uprobe-simple-musl: uprobe-simple.c libuprobe-musl.so
+	$(MUSL_GCC) -Wall $< -o $@
 
 libuprobe-static-chain.so: uprobe-static-chain.c
 	$(GCC) -Wall -fPIC -DSTATIC_CHAIN_REPLACEMENT $< -o $@ -shared
