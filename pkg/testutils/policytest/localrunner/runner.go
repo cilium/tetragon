@@ -245,7 +245,7 @@ func (r *Runner) RunTest(l *slog.Logger, test *policytest.T, testConf *policytes
 		return &policytest.Result{Skipped: reason}
 	}
 	if test.ShouldSkip != nil {
-		if reason := test.ShouldSkip(&policytest.SkipInfo{AgentInfo: r.info, ParamValues: testConf.ParamValues}); reason != "" {
+		if reason := test.ShouldSkip(&policytest.SkipInfo{AgentInfo: r.info, ParamValues: testConf.ParamValues, BinsDir: r.conf.BinsDir}); reason != "" {
 			return &policytest.Result{Skipped: reason}
 		}
 	}
@@ -334,7 +334,7 @@ func (r *Runner) RunTests(l *slog.Logger, runs []TestRun) []*policytest.Result {
 			continue
 		}
 		if run.Test.ShouldSkip != nil {
-			if reason := run.Test.ShouldSkip(&policytest.SkipInfo{AgentInfo: r.info, ParamValues: run.Conf.ParamValues}); reason != "" {
+			if reason := run.Test.ShouldSkip(&policytest.SkipInfo{AgentInfo: r.info, ParamValues: run.Conf.ParamValues, BinsDir: r.conf.BinsDir}); reason != "" {
 				results[i].Skipped = reason
 				continue
 			}

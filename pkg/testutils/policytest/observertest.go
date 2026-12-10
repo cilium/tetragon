@@ -39,8 +39,9 @@ func (rpt *RegisteredPolicyTests) DoObserverTest(
 	}
 	pt := pts[0]
 
+	binsDir := testutils.RepoRootPath("contrib/tester-progs")
 	if pt.ShouldSkip != nil {
-		skipInfo := SkipInfo{getAgentInfo(), ParamVals(params)}
+		skipInfo := SkipInfo{AgentInfo: getAgentInfo(), ParamValues: ParamVals(params), BinsDir: binsDir}
 		if skipReason := pt.ShouldSkip(&skipInfo); skipReason != "" {
 			t.Skip(skipReason)
 		}
@@ -53,7 +54,7 @@ func (rpt *RegisteredPolicyTests) DoObserverTest(
 	defer cancel()
 
 	conf := &Conf{
-		BinsDir: testutils.RepoRootPath("contrib/tester-progs"),
+		BinsDir: binsDir,
 		TestConf: &TestConf{
 			ParamValues: params,
 		},
