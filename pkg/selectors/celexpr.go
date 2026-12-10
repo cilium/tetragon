@@ -77,6 +77,10 @@ func addRegCelExpr(
 	return idx, nil
 }
 
+// ErrCelLargeProgs is returned for a CEL filter when large BPF programs are
+// not used, since only they evaluate CEL filters.
+var ErrCelLargeProgs = errors.New("CEL expressions in selectors require kernels supporting large BPF programs (normally versions >= 5.3)")
+
 func parseMatchCelExpr(
 	k *KernelSelectorState,
 	arg *v1alpha1.ArgSelector,
@@ -84,6 +88,10 @@ func parseMatchCelExpr(
 ) error {
 	if !celbpf.Supported() {
 		return errors.New("celbpf not supported in this kernel")
+	}
+	// The BPF code that evaluates CEL filters is only in the large programs.
+	if !celbpf.EnabledInBPF() {
+		return ErrCelLargeProgs
 	}
 
 	arg_indexes, err := addMatchCelExpr(k.celExprFunctions, arg, sig, data)
