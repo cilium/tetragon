@@ -74,7 +74,7 @@ namespace than the default namespace, adjust the `kubectl apply` command
 accordingly.)
 
 ```shell
-wget https://raw.githubusercontent.com/cilium/tetragon/main/examples/quickstart/network_egress_cluster_enforce.yaml
+wget {{< policy-raw-url "quickstart/network_egress_cluster_enforce.yaml" >}}
 envsubst < network_egress_cluster_enforce.yaml | kubectl apply -n default -f -
 ```
 
@@ -139,15 +139,15 @@ To apply the policy:
 {{< tabpane lang=shell >}}
 
 {{< tab "Kubernetes (single node)" >}}
-kubectl delete -f https://raw.githubusercontent.com/cilium/tetragon/main/examples/quickstart/file_monitoring.yaml
-kubectl apply -f https://raw.githubusercontent.com/cilium/tetragon/main/examples/quickstart/file_monitoring_enforce.yaml
+kubectl delete -f {{< policy-raw-url "quickstart/file_monitoring.yaml" >}}
+kubectl apply -f {{< policy-raw-url "quickstart/file_monitoring_enforce.yaml" >}}
 {{< /tab >}}
 {{< tab "Kubernetes (multiple nodes)" >}}
-kubectl delete -f https://raw.githubusercontent.com/cilium/tetragon/main/examples/quickstart/file_monitoring.yaml
-kubectl apply -f https://raw.githubusercontent.com/cilium/tetragon/main/examples/quickstart/file_monitoring_enforce.yaml
+kubectl delete -f {{< policy-raw-url "quickstart/file_monitoring.yaml" >}}
+kubectl apply -f {{< policy-raw-url "quickstart/file_monitoring_enforce.yaml" >}}
 {{< /tab >}}
 {{< tab Docker >}}
-wget https://raw.githubusercontent.com/cilium/tetragon/main/examples/quickstart/file_monitoring_enforce.yaml
+wget {{< policy-raw-url "quickstart/file_monitoring_enforce.yaml" >}}
 docker stop tetragon
 docker run --name tetragon --rm --pull always \
   --pid=host --cgroupns=host --privileged               \

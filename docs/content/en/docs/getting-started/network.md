@@ -49,7 +49,7 @@ variables. Use `envsubst` to do this, and then apply the policy to your
 Kubernetes cluster with `kubectl apply`:
 
 ```shell
-wget https://raw.githubusercontent.com/cilium/tetragon/main/examples/quickstart/network_egress_cluster.yaml
+wget {{< policy-raw-url "quickstart/network_egress_cluster.yaml" >}}
 envsubst < network_egress_cluster.yaml | kubectl apply -f -
 ```
 
@@ -128,7 +128,7 @@ export SERVICECIDR="127.0.0.1/32"
 Next, customize the policy using `envsubst`.
 
 ```shell
-wget https://raw.githubusercontent.com/cilium/tetragon/main/examples/quickstart/network_egress_cluster.yaml
+wget {{< policy-raw-url "quickstart/network_egress_cluster.yaml" >}}
 envsubst < network_egress_cluster.yaml > network_egress_cluster_subst.yaml
 ```
 

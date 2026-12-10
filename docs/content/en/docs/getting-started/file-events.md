@@ -31,13 +31,13 @@ section.
 {{< tabpane lang=shell >}}
 
 {{< tab "Kubernetes (single node)" >}}
-kubectl apply -f https://raw.githubusercontent.com/cilium/tetragon/main/examples/quickstart/file_monitoring.yaml
+kubectl apply -f {{< policy-raw-url "quickstart/file_monitoring.yaml" >}}
 {{< /tab >}}
 {{< tab "Kubernetes (multiple nodes)" >}}
-kubectl apply -f https://raw.githubusercontent.com/cilium/tetragon/main/examples/quickstart/file_monitoring.yaml
+kubectl apply -f {{< policy-raw-url "quickstart/file_monitoring.yaml" >}}
 {{< /tab >}}
 {{< tab Docker >}}
-wget https://raw.githubusercontent.com/cilium/tetragon/main/examples/quickstart/file_monitoring.yaml
+wget {{< policy-raw-url "quickstart/file_monitoring.yaml" >}}
 docker stop tetragon
 docker run -d --name tetragon --rm --pull always \
   --pid=host --cgroupns=host --privileged \
