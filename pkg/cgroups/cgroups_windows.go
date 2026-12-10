@@ -52,6 +52,10 @@ func DetectCgroupFSMagic() (uint64, error) {
 	return CGROUP_UNSET_VALUE, constants.ErrWindowsNotSupported
 }
 
+func CheckCgroupNamespace() error {
+	return nil
+}
+
 func HostCgroupRoot() (string, error) {
 	return "", constants.ErrWindowsNotSupported
 }

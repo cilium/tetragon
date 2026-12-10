@@ -100,6 +100,47 @@ func (code CgroupModeCode) String() string {
 	}[code]
 }
 
+// initCgroupNsIno is the inode number of the initial cgroup namespace
+// (PROC_CGROUP_INIT_INO in the kernel).
+const initCgroupNsIno = 0xEFFFFFFB
+
+var cgroupNsCheck struct {
+	once sync.Once
+	err  error
+}
+
+// CheckCgroupNamespace returns an error if this process runs in its own cgroup
+// namespace, i.e. not in the initial one. There, cgroup paths of processes in
+// other cgroups are relative to the namespace root, and cgroup ids can not be
+// reliably determined from procfs. The check is done, and the error logged,
+// only once.
+func CheckCgroupNamespace() error {
+	cgroupNsCheck.once.Do(func() {
+		nsPath := filepath.Join(option.Config.ProcFS, "self", "ns", "cgroup")
+		cgroupNsCheck.err = checkCgroupNamespace(nsPath, initCgroupNsIno)
+	})
+	return cgroupNsCheck.err
+}
+
+func checkCgroupNamespace(nsPath string, initIno uint64) error {
+	var st unix.Stat_t
+
+	if err := unix.Stat(nsPath, &st); err != nil {
+		// Kernels before 4.6 have no cgroup namespaces.
+		if !errors.Is(err, os.ErrNotExist) {
+			logger.GetLogger().Warn("Failed to detect cgroup namespace", "path", nsPath, logfields.Error, err)
+		}
+		return nil
+	}
+
+	if st.Ino == initIno {
+		return nil
+	}
+
+	logger.GetLogger().Error("tetragon is running in its own cgroup namespace and can not reliably determine cgroup ids of processes running in other cgroups. this will affect components that rely on pid to cgroup mappings. as a workaround, run tetragon in privileged mode")
+	return errors.New("tetragon is running in its own cgroup namespace")
+}
+
 // DetectCgroupFSMagic() runs by default DetectCgroupMode()
 // CgroupFsMagicStr() Returns "Cgroupv2" or "Cgroupv1" based on passed magic.
 func CgroupFsMagicStr(magic uint64) string {
@@ -825,6 +866,10 @@ func CgroupIDFromPID(pid uint32) (uint64, error) {
 }
 
 func cgroupIDFromPIDProcFS(pid uint32) (uint64, error) {
+	if err := CheckCgroupNamespace(); err != nil {
+		return 0, err
+	}
+
 	cgroupFile := fmt.Sprintf("%s/%d/cgroup", option.Config.ProcFS, pid)
 	data, err := os.ReadFile(cgroupFile)
 	if err != nil {
