@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -43,6 +44,13 @@ type Label string
 type SkipInfo struct {
 	AgentInfo   *tetragoninfo.Info
 	ParamValues ParamVals
+	// Test Binaries directory
+	BinsDir string
+}
+
+// TestBinary returns the path of the test binary s, see Conf.TestBinary.
+func (si *SkipInfo) TestBinary(s string) string {
+	return filepath.Join(si.BinsDir, s)
 }
 
 type Parameter struct {
