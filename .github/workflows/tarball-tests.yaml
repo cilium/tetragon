@@ -165,6 +165,13 @@ jobs:
           tar zxvf ./download/tester-progs.tar.gz
           mv ./tester-progs/* contrib/tester-progs/
 
+      # musl dynamic loader (/lib/ld-musl-$arch.so.1), needed to run the
+      # musl tester-progs; tests using them skip otherwise.
+      - name: Install musl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl
+
       # policytest adds a policy and immediately triggers it; the agent drops
       # the resulting events until it starts draining the ring buffers, which
       # is also when it starts reporting "running".

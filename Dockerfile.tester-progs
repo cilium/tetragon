@@ -11,6 +11,7 @@ ARG TETRAGON_VERSION
 # libc6-dev-armhf-cross is only a Recommends of gcc-arm-linux-gnueabihf
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libcap-dev \
+        musl-tools \
         dwarves \
         llvm \
         $(case "$(dpkg --print-architecture)" in \
@@ -23,6 +24,9 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     make VERSION=$TETRAGON_VERSION tetra tester-progs-tarball && tar -xzf tester-progs.tar.gz -C /
 
 FROM ${BASE_IMAGE}
+# musl dynamic loader, to run the musl tester-progs
+RUN apt-get update && apt-get install -y --no-install-recommends musl \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /go/src/github.com/cilium/tetragon/tetra /usr/bin/tetra
 COPY --from=builder /tester-progs/ /usr/local/lib/tetragon/tester-progs/
 RUN /usr/local/lib/tetragon/tester-progs/nop
