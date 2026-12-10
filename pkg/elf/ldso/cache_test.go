@@ -213,6 +213,42 @@ func TestParseCacheHwcaps(t *testing.T) {
 	})
 }
 
+// FuzzParseCache checks parseCache never panics on arbitrary input, and that
+// whatever it accepts is consistent: re-encoding the parsed entries and
+// parsing them again must give the same entries.
+func FuzzParseCache(f *testing.F) {
+	entries := []cacheEntry{
+		{soname: "libc.so.6", libraryPath: "/usr/lib64/glibc-hwcaps/x86-64-v3/libc.so.6", hwcaps: "x86-64-v3"},
+		{soname: "libc.so.6", libraryPath: "/usr/lib64/libc.so.6"},
+		{soname: "libm.so.6", libraryPath: "/usr/lib64/libm.so.6"},
+	}
+	valid := buildCache(entries)
+	f.Add(valid)
+	f.Add(buildCache(entries[1:]))
+	f.Add(buildCache(nil))
+	f.Add(compatCache(valid))
+	f.Add(valid[:len(valid)/2])
+	f.Add([]byte(newCacheMagic))
+	f.Add([]byte{})
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		got, err := parseCache(data)
+		if err != nil {
+			require.ErrorIs(t, err, errBadCache)
+			return
+		}
+		require.LessOrEqual(t, len(got), max(0, len(data)-newCacheHeaderSize)/newCacheEntrySize)
+
+		again, err := parseCache(buildCache(got))
+		require.NoError(t, err)
+		if len(got) == 0 {
+			require.Empty(t, again)
+			return
+		}
+		require.Equal(t, got, again)
+	})
+}
+
 // ldconfigEntries returns the entries of the given cache, as listed by
 // `ldconfig -p`.
 func ldconfigEntries(t *testing.T, ldconfig, cache string) []cacheEntry {
