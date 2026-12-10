@@ -72,6 +72,9 @@ func formatBTFPath(resolvePath string) ([]string, error) {
 	if buffer.Len() > 0 {
 		path = append(path, buffer.String())
 	}
+	if len(path) == 0 {
+		return []string{}, fmt.Errorf("invalid format for resolve path: %q: no field or index", resolvePath)
+	}
 	return path, nil
 }
 

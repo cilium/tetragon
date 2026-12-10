@@ -85,6 +85,18 @@ func TestFormatBTFPath(t *testing.T) {
 			want:    []string{},
 			wantErr: true,
 		},
+		{
+			name:    "empty path",
+			input:   "",
+			want:    []string{},
+			wantErr: true,
+		},
+		{
+			name:    "only a dot",
+			input:   ".",
+			want:    []string{},
+			wantErr: true,
+		},
 	}
 
 	for _, test := range tests {
@@ -260,6 +272,17 @@ func TestResolveBTFArgWithBTFTypeModule(t *testing.T) {
 
 	_, _, err := resolveBTFArg("security_socket_connect", &arg, false)
 	require.ErrorContains(t, err, `failed to find BTF type "sockaddr_un" in module "tetragon_test_module_that_does_not_exist"`)
+}
+
+func TestResolveBTFArgEmptyPath(t *testing.T) {
+	arg := v1alpha1.KProbeArg{
+		Index:   0,
+		Type:    "string",
+		Resolve: ".",
+	}
+
+	_, _, err := resolveBTFArg("security_file_open", &arg, false)
+	require.ErrorContains(t, err, `invalid format for resolve path: "."`)
 }
 
 func TestAppendMacrosSelectors(t *testing.T) {
