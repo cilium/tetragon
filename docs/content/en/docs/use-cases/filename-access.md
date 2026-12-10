@@ -233,7 +233,7 @@ exit
 ```
 
 Another example of a [similar
-policy](https://raw.githubusercontent.com/cilium/tetragon/main/examples/tracingpolicy/filename_monitoring_filtered.yaml)
+policy]({{< policy-ref "tracingpolicy/filename_monitoring_filtered.yaml" >}})
 can be found in our examples folder.
 
 ## Kernel compatibility
@@ -248,7 +248,7 @@ load, which means that no events (including reads and writes from the other
 hooks) will be generated.
 
 If you use the example policy
-[`filename_monitoring.yaml`](https://raw.githubusercontent.com/cilium/tetragon/main/examples/tracingpolicy/filename_monitoring.yaml)
+[`filename_monitoring.yaml`]({{< policy-ref "tracingpolicy/filename_monitoring.yaml" >}})
 as-is on a newer kernel, it will likely fail to load because it only contains 
 the old hook. To fix this, you should download the example policy and update it
 to either replace `security_path_truncate` with `security_file_truncate`, or

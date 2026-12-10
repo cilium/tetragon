@@ -182,7 +182,7 @@ best-practice to identify when privileges are raised.
 
 ### Policy
 
-The [privileges-raise.yaml](https://raw.githubusercontent.com/cilium/tetragon/main/examples/policylibrary/privileges/privileges-raise.yaml) monitors the various interfaces of `setuid()` and `setgid()` to root.
+The {{< policy-link "policylibrary/privileges/privileges-raise.yaml" >}} monitors the various interfaces of `setuid()` and `setgid()` to root.
 
 ### Example jq Filter
 
@@ -232,7 +232,7 @@ namespaces by unprivileged is a common best-practice to identify such cases.
 
 ### Policy
 
-The [privileges-raise.yaml](https://raw.githubusercontent.com/cilium/tetragon/main/examples/policylibrary/privileges/privileges-raise.yaml)
+The {{< policy-link "policylibrary/privileges/privileges-raise.yaml" >}}
 monitors the creation of user namespaces by unprivileged.
 
 ### Example jq Filter
@@ -266,7 +266,7 @@ privileges.
 
 ### Policy
 
-The [privileges-raise.yaml](https://raw.githubusercontent.com/cilium/tetragon/main/examples/policylibrary/privileges/privileges-raise.yaml)
+The {{< policy-link "policylibrary/privileges/privileges-raise.yaml" >}}
 monitors `capset()` calls that do not drop capabilities.
 
 ### Example jq Filter
@@ -389,7 +389,7 @@ and programs can identify bugs and malicious or unexpected BPF activity.
 
 ### Policy
 
-[bpf.yaml](https://raw.githubusercontent.com/cilium/tetragon/main/examples/policylibrary/bpf.yaml)
+{{< policy-link "policylibrary/bpf.yaml" >}}
 
 ### Example jq Filter
 
@@ -421,7 +421,7 @@ Understanding exactly what kernel modules are running in the cluster is crucial 
 
 ### Policy
 
-[modules.yaml](https://raw.githubusercontent.com/cilium/tetragon/main/examples/policylibrary/modules.yaml)
+{{< policy-link "policylibrary/modules.yaml" >}}
 
 ### Example jq Filter
 
@@ -447,7 +447,7 @@ Understanding the exact versions of shared libraries that binaries load and use 
 
 ### Policy
 
-[library.yaml](https://raw.githubusercontent.com/cilium/tetragon/main/examples/policylibrary/library.yaml)
+{{< policy-link "policylibrary/library.yaml" >}}
 
 ### Example jq Filter
 
@@ -473,7 +473,7 @@ It is best practice to audit remote connections into a shell server.
 
 ### Policy
 
-[sshd.yaml](https://raw.githubusercontent.com/cilium/tetragon/main/examples/policylibrary/sshd.yaml)
+{{< policy-link "policylibrary/sshd.yaml" >}}
 
 ### Example jq Filter
 
@@ -518,7 +518,7 @@ SERVICECIDR=$(kubectl describe pod -n kube-system kube-apiserver-kind-control-pl
 
 ### Policy
 
-[egress.yaml](https://raw.githubusercontent.com/cilium/tetragon/main/examples/policylibrary/egress.yaml)
+{{< policy-link "policylibrary/egress.yaml" >}}
 
 ### Example jq Filter
 
