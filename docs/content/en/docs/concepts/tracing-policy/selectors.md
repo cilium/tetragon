@@ -865,6 +865,9 @@ matchWorkloads:
 
 The `matchCEL` selector allows specifying filtering expressions in
 [CEL](https://cel.dev/overview/cel-overview) that are evaluated in-kernel.
+It requires a kernel that supports large BPF programs (normally 5.3 or newer)
+and mixing BPF-to-BPF calls with tail calls (normally 5.10 or newer), and
+it can't be used with `--force-small-progs`.
 
 Here's a policy example:
 
