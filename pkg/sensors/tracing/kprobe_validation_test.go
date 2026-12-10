@@ -12,10 +12,12 @@ import (
 
 	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/build"
+	"github.com/cilium/tetragon/pkg/celbpf"
 	"github.com/cilium/tetragon/pkg/config"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 	"github.com/cilium/tetragon/pkg/option"
 	"github.com/cilium/tetragon/pkg/policyfilter"
+	"github.com/cilium/tetragon/pkg/selectors"
 	"github.com/cilium/tetragon/pkg/sensors"
 	"github.com/cilium/tetragon/pkg/tracingpolicy"
 )
@@ -161,6 +163,47 @@ func TestValidateSignalActionsSmallProgs(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
+		})
+	}
+}
+
+// The BPF code that evaluates CEL filters is only in the large programs, so
+// CEL filters must be rejected with small programs instead of never matching.
+func TestCelSmallProgs(t *testing.T) {
+	if !celbpf.Supported() {
+		t.Skip("celbpf not supported in this kernel")
+	}
+	forceSmallProgs := option.Config.ForceSmallProgs
+	option.Config.ForceSmallProgs = true
+	t.Cleanup(func() { option.Config.ForceSmallProgs = forceSmallProgs })
+
+	for _, test := range []struct {
+		name     string
+		selector string
+	}{
+		{"matchCEL", `
+      matchCEL:
+        expr: "arg0 == int32(0)"`},
+		{"CelExpr operator", `
+      matchArgs:
+      - operator: CelExpr
+        values: ["arg0 == int32(0)"]`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := checkCrd(t, `apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: cel-small-progs
+spec:
+  kprobes:
+  - call: "sys_getcpu"
+    syscall: true
+    args:
+    - index: 0
+      type: int
+    selectors:
+    -`+test.selector+"\n")
+			require.ErrorIs(t, err, selectors.ErrCelLargeProgs)
 		})
 	}
 }
