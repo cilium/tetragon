@@ -57,12 +57,53 @@ type observerKprobeSensor struct {
 	name string
 }
 
+// sectionKprobes is the section of the policy spec with the kprobes, see
+// RegisterPolicyHooks.
+const sectionKprobes = "kprobes"
+
 func init() {
 	kprobe := &observerKprobeSensor{
 		name: "kprobe sensor",
 	}
 	sensors.RegisterProbeType("generic_kprobe", kprobe)
 	observer.RegisterEventHandlerAtInit(ops.MSG_OP_GENERIC_KPROBE, handleGenericKprobe)
+
+	RegisterPolicyHooks(sectionKprobes, func(spec *v1alpha1.TracingPolicySpec) []PolicyHook {
+		return HooksOf(spec.KProbes, func(kp *v1alpha1.KProbeSpec) (string, []v1alpha1.KProbeSelector) {
+			return kp.Call, kp.Selectors
+		})
+	})
+	// Errors that are not about missing bpf features, e.g. Override on a
+	// kprobe that is neither a syscall nor a security_ hook, or Override on
+	// a security_ hook with kprobe_multi, are still reported by
+	// validateOverride.
+	RegisterFeatureRule(sectionKprobes, FeatureRule{
+		Desc:  "Override action on a syscall",
+		Hook:  isSyscallKprobe,
+		Match: selectors.HasOverride,
+		Feats: []bpf.FeatureProbe{bpf.OverrideReturnFeature},
+	})
+	RegisterFeatureRule(sectionKprobes, FeatureRule{
+		Desc:  "Override action on a security_ hook",
+		Hook:  isSecurityKprobe,
+		Match: selectors.HasOverride,
+		Feats: []bpf.FeatureProbe{bpf.FmodRetFeature},
+	})
+}
+
+// isSecurityKprobe reports whether spec is a kprobe on a security_ function,
+// following the same precedence as validateOverride (security_ first, then
+// syscall).
+func isSecurityKprobe(spec any) bool {
+	kp, ok := spec.(*v1alpha1.KProbeSpec)
+	return ok && strings.HasPrefix(kp.Call, "security_")
+}
+
+// isSyscallKprobe reports whether spec is a kprobe on a syscall, that is not
+// a security_ function.
+func isSyscallKprobe(spec any) bool {
+	kp, ok := spec.(*v1alpha1.KProbeSpec)
+	return ok && kp.Syscall && !isSecurityKprobe(spec)
 }
 
 type kprobeSelectors struct {
@@ -346,8 +387,9 @@ func validateOverride(
 ) error {
 	isSecurityFunc := strings.HasPrefix(funcName, "security_")
 
+	// Required bpf features (fmod_ret for security_ hooks, bpf_override_return
+	// for syscalls) are validated by SelectorsObj.Validate.
 	if isSecurityFunc {
-		// LSM functions
 		// fmod_ret only skips the function when the program returns non-zero,
 		// so an argError of 0 would let the function run as if not overridden.
 		for i, selector := range f.Selectors {
@@ -358,18 +400,10 @@ func validateOverride(
 			}
 		}
 
-		if !bpf.HasModifyReturn() {
-			return errors.New("override action not supported on security_ hooks, fmod_ret not available")
-		}
-
 		if useMulti {
 			return fmt.Errorf("can't override '%s' function with kprobe_multi, use --%s option", funcName, option.KeyDisableKprobeMulti)
 		}
-	} else if f.Syscall {
-		if !bpf.HasOverrideHelper() {
-			return errors.New("override action not supported on syscalls, bpf_override_return helper not available")
-		}
-	} else {
+	} else if !f.Syscall {
 		return errors.New("override action can be used only with syscalls and security_ hooks")
 	}
 
@@ -633,10 +667,11 @@ func createGenericKprobeSensor(
 		if isFentry(typ) && selectors.HasEnforcementAction(kprobes[i].Selectors) {
 			return nil, ErrFentryEnforcement
 		}
-		if err := validateSubStringSelectorFeatures(kprobes[i].Selectors); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
+		section := sectionKprobes
+		if fentry {
+			section = sectionFentries
 		}
-		if err := validateSignalActions(kprobes[i].Selectors); err != nil {
+		if err := ParseSelectorsObj(section, &kprobes[i], kprobes[i].Selectors).Validate(); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 		if err := validateReturnArgsActions(kprobes[i].Selectors); err != nil {

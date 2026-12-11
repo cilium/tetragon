@@ -48,12 +48,21 @@ type observerLsmSensor struct {
 	name string
 }
 
+// sectionLsmHooks is the section of the policy spec with the lsm hooks, see
+// RegisterPolicyHooks.
+const sectionLsmHooks = "lsmhooks"
+
 func init() {
 	lsm := &observerLsmSensor{
 		name: "lsm sensor",
 	}
 	sensors.RegisterProbeType("generic_lsm", lsm)
 	observer.RegisterEventHandlerAtInit(ops.MSG_OP_GENERIC_LSM, handleGenericLsm)
+	RegisterPolicyHooks(sectionLsmHooks, func(spec *v1alpha1.TracingPolicySpec) []PolicyHook {
+		return HooksOf(spec.LsmHooks, func(lsm *v1alpha1.LsmHookSpec) (string, []v1alpha1.KProbeSelector) {
+			return lsm.Hook, lsm.Selectors
+		})
+	})
 }
 
 var (
@@ -455,7 +464,7 @@ func createGenericLsmSensor(
 		if err := appendMacrosSelectors(hook.Selectors, spec.SelectorsMacros); err != nil {
 			return nil, fmt.Errorf("append macros selectors: %w", err)
 		}
-		if err := validateSubStringSelectorFeatures(hook.Selectors); err != nil {
+		if err := ParseSelectorsObj(sectionLsmHooks, &hook, hook.Selectors).Validate(); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 

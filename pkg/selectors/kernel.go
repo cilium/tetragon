@@ -2281,6 +2281,19 @@ func HasOverride(selectors []v1alpha1.KProbeSelector) bool {
 	return false
 }
 
+// HasReturnOverride returns true if any selector has an Override action in
+// matchReturnActions.
+func HasReturnOverride(selectors []v1alpha1.KProbeSelector) bool {
+	for _, s := range selectors {
+		for _, action := range s.MatchReturnActions {
+			if actionTypeTable[strings.ToLower(action.Action)] == ActionTypeOverride {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func HasGetUrlOrDnsLookup(selectors []v1alpha1.KProbeSelector) bool {
 	for _, s := range selectors {
 		for _, action := range s.MatchActions {

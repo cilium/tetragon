@@ -86,12 +86,21 @@ func (g *genericUsdt) LogAttrs(level slog.Level, msg string, attrs ...slog.Attr)
 	logger.GetLogger().LogAttrs(context.Background(), level, msg, attrs...)
 }
 
+// sectionUsdts is the section of the policy spec with the usdts, see
+// RegisterPolicyHooks.
+const sectionUsdts = "usdts"
+
 func init() {
 	usdt := &observerUsdtSensor{
 		name: "usdt sensor",
 	}
 	sensors.RegisterProbeType("generic_usdt", usdt)
 	observer.RegisterEventHandlerAtInit(ops.MSG_OP_GENERIC_USDT, handleGenericUsdt)
+	RegisterPolicyHooks(sectionUsdts, func(spec *v1alpha1.TracingPolicySpec) []PolicyHook {
+		return HooksOf(spec.Usdts, func(us *v1alpha1.UsdtSpec) (string, []v1alpha1.KProbeSelector) {
+			return fmt.Sprintf("%s %s/%s", us.Path, us.Provider, us.Name), us.Selectors
+		})
+	})
 }
 
 func genericUsdtTableGet(id idtable.EntryID) (*genericUsdt, error) {
@@ -180,7 +189,7 @@ func createGenericUsdtSensor(
 		if err = appendMacrosSelectors(usdt.Selectors, spec.SelectorsMacros); err != nil {
 			return nil, fmt.Errorf("append macros selectors: %w", err)
 		}
-		if err = validateSubStringSelectorFeatures(usdt.Selectors); err != nil {
+		if err = ParseSelectorsObj(sectionUsdts, &usdt, usdt.Selectors).Validate(); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 		if err = validateNoReturnSelectors(usdt.Selectors, "usdts"); err != nil {
