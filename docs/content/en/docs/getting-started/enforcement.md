@@ -42,8 +42,11 @@ critical for effective policy segmentation.
 First, ensure you have the proper Pod CIDR captured for use later:
 
 ```shell
-export PODCIDR=`kubectl get nodes -o jsonpath='{.items[*].spec.podCIDR}'`
+export PODCIDR=$(kubectl get nodes -o jsonpath='{.items[*].spec.podCIDR}' | awk '{for (i = 1; i <= NF; i++) printf "%s%s", (i > 1 ? "\n        - " : ""), $i}')
 ```
+
+Each node has its own Pod CIDR, and the policy needs one list entry per CIDR.
+The `awk` part puts each node's CIDR on its own line in the policy.
 
 You will also need to capture the service CIDR for use in customizing the policy.
 When working with managed Kubernetes offerings (AKS, EKS, or GKE) you will need
@@ -56,7 +59,7 @@ export SERVICECIDR=$(gcloud container clusters describe ${NAME} --zone ${ZONE} |
 {{< /tab >}}
 
 {{< tab Kind >}}
-export SERVICECIDR=$(kubectl describe pod -n kube-system kube-apiserver-kind-control-plane | awk -F= '/--service-cluster-ip-range/ {print $2; }')
+export SERVICECIDR=$(kubectl describe pod -n kube-system -l component=kube-apiserver | awk -F= '/--service-cluster-ip-range/ {print $2; }')
 {{< /tab >}}
 
 {{< tab EKS >}}
@@ -64,7 +67,7 @@ export SERVICECIDR=$(aws eks describe-cluster --name ${NAME} | jq -r '.cluster.k
 {{< /tab >}}
 
 {{< tab AKS >}}
-export SERVICECIDR=$(az aks show --name ${NAME} --resource-group ${AZURE_RESOURCE_GROUP} | jq -r '.networkProfile.serviceCidr)
+export SERVICECIDR=$(az aks show --name ${NAME} --resource-group ${AZURE_RESOURCE_GROUP} | jq -r '.networkProfile.serviceCidr')
 {{< /tab >}}
 {{< /tabpane >}}
 
