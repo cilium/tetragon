@@ -1585,6 +1585,12 @@ func addUprobe(spec *v1alpha1.UProbeSpec, entryFile *os.File, ids []idtable.Entr
 		return ids, err
 	}
 
+	nargs := len(spec.Args) + len(spec.Data)
+	if err := checkTailCalls(tailCallUprobe, spec.Path, state.eventConfig.ArgType[:nargs],
+		spec.Selectors, spec.Args, spec.Data); err != nil {
+		return ids, err
+	}
+
 	return addUprobeEntries(spec, ids, &state, f)
 }
 

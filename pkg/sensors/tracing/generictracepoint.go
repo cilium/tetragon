@@ -743,6 +743,18 @@ func (tp *genericTracepoint) InitKernelSelectors(lists []v1alpha1.ListSpec, stat
 		}
 	}
 
+	argTypes := make([]int32, 0, len(tp.args))
+	for _, tpArg := range tp.args {
+		argTypes = append(argTypes, int32(tpArg.genericTypeId))
+	}
+	tcProg := tailCallTracepoint
+	if tp.raw {
+		tcProg = tailCallRawTracepoint
+	}
+	if err := checkTailCalls(tcProg, tp.Spec.Subsystem+"/"+tp.Spec.Event, argTypes, selSelectors, selArgs, nil); err != nil {
+		return err
+	}
+
 	selectors, err := selectors.InitKernelSelectorState(&selectors.KernelSelectorArgs{
 		Selectors:      selSelectors,
 		Args:           selArgs,
