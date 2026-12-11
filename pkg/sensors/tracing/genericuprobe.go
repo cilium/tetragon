@@ -1091,9 +1091,6 @@ func createGenericUprobeSensor(
 
 	var selectorStatsBase uint32
 	for cfgIdx, uprobe := range spec.UProbes {
-		if err = appendMacrosSelectors(uprobe.Selectors, spec.SelectorsMacros); err != nil {
-			return nil, fmt.Errorf("append macros selectors: %w", err)
-		}
 		if err = validateSubStringSelectorFeatures(uprobe.Selectors); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}

@@ -93,6 +93,50 @@ func hasEnforcementActions(spec *v1alpha1.TracingPolicySpec) bool {
 	return false
 }
 
+// expandMacros resolves the selectors macros referenced by every hook of the
+// policy, so that everything that runs later (validation, policy mode
+// classification, sensor creation) sees the final selectors. This is needed
+// because a macro can be the only place that defines an enforcement action.
+func expandMacros(spec *v1alpha1.TracingPolicySpec) error {
+	for i := range spec.KProbes {
+		if err := appendMacrosSelectors(spec.KProbes[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.kprobes[%d]: %w", i, err)
+		}
+	}
+
+	for i := range spec.Fentries {
+		if err := appendMacrosSelectors(spec.Fentries[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.fentries[%d]: %w", i, err)
+		}
+	}
+
+	for i := range spec.UProbes {
+		if err := appendMacrosSelectors(spec.UProbes[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.uprobes[%d]: %w", i, err)
+		}
+	}
+
+	for i := range spec.Tracepoints {
+		if err := appendMacrosSelectors(spec.Tracepoints[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.tracepoints[%d]: %w", i, err)
+		}
+	}
+
+	for i := range spec.LsmHooks {
+		if err := appendMacrosSelectors(spec.LsmHooks[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.lsmhooks[%d]: %w", i, err)
+		}
+	}
+
+	for i := range spec.Usdts {
+		if err := appendMacrosSelectors(spec.Usdts[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.usdts[%d]: %w", i, err)
+		}
+	}
+
+	return nil
+}
+
 // count the total number of selectors inside a single tracing policy
 func countSelectors(spec *v1alpha1.TracingPolicySpec) int {
 	count := 0
@@ -265,6 +309,10 @@ func (h policyHandler) PolicyHandler(
 	}
 	if sections > 1 {
 		return nil, errors.New("tracing policies with multiple sections of kprobes, tracepoints, lsm hooks, uprobes or usdts are currently not supported")
+	}
+
+	if err := expandMacros(spec); err != nil {
+		return nil, fmt.Errorf("failed to expand selectors macros: %w", err)
 	}
 
 	polInfo, err := newPolicyInfo(policy, policyID)

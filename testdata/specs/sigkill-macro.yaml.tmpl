@@ -1,0 +1,29 @@
+# test for the sigkill action supplied by a selector macro
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "sigkill-macro-test"
+spec:
+  selectorsMacros:
+    kill:
+      matchActions:
+      - action: Sigkill
+  kprobes:
+  - call: "sys_lseek"
+    syscall: true
+    args:
+    - index: 2
+      type: int
+    selectors:
+    - matchPIDs:
+      - operator: In
+        values:
+        - {{.MatchedPID}}
+        isNamespacePID: {{.NamespacePID}}
+      matchArgs:
+      - index: 2
+        operator: Equal
+        values:
+        - "5555" # magic value, see also sigkill-tester
+      macros:
+      - kill
