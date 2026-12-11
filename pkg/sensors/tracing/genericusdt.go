@@ -177,9 +177,6 @@ func createGenericUsdtSensor(
 
 	var selectorStatsBase uint32
 	for _, usdt := range spec.Usdts {
-		if err = appendMacrosSelectors(usdt.Selectors, spec.SelectorsMacros); err != nil {
-			return nil, fmt.Errorf("append macros selectors: %w", err)
-		}
 		if err = validateSubStringSelectorFeatures(usdt.Selectors); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
