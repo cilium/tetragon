@@ -218,6 +218,27 @@ only `exec_id` and `parent_exec_id` in all event types except for
 {"fields":"process.exec_id,process.parent_exec_id", "event_set": ["PROCESS_EXEC"], "invert_event_set": true, "action": "INCLUDE"}
 ```
 
+In addition to the type-specific event fields, every event carries a set of
+envelope fields: `node_name`, `cluster_name`, and `node_labels`. These are
+useful for correlating events with their node, but can be large (for example,
+`node_labels`) or unnecessary for a given consumer. An `"EXCLUDE"` filter can
+trim them to reduce the size of individual events:
+
+```json
+{"fields":"node_labels,node_name", "action": "EXCLUDE"}
+```
+
+The event timestamp (`time`) is deliberately not excludeable, because
+exporters derive timestamp metrics from it. An `"EXCLUDE"` filter that
+references `time`, or any other field outside the event that is not
+`node_name`, `cluster_name` or `node_labels`, is rejected when the filter is
+parsed. Sub-paths of envelope fields (for example `node_labels.zone`) are
+rejected as well; only whole envelope fields can be trimmed.
+
+`"INCLUDE"` filters only apply to the fields inside the event. Envelope fields
+are populated outside the event oneof and are shared by all listeners, so an
+`"INCLUDE"` filter that references one is rejected when the filter is parsed.
+
 #### Redacting Sensitive Information
 
 Since Tetragon traces the entire system, event exports might sometimes contain

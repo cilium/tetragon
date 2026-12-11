@@ -16,6 +16,22 @@ Depending on your setup, changes listed here might require a manual intervention
   (such as the `tetragon-config` ConfigMap), or a `TETRAGON_` environment
   variable, they are ignored.
 
+* Field filter validation is stricter. The `--field-filters` flag and the Helm
+  `tetragon.fieldFilters` value now reject filters that were previously
+  accepted without effect:
+  * `INCLUDE` on an envelope field (`node_name`, `cluster_name` or
+    `node_labels`). Envelope fields are populated outside the event oneof and
+    are shared by all listeners, so they cannot be selected per-listener;
+    previously such a path was treated as an event field and emptied the
+    event subtree. List only event fields in `INCLUDE` filters.
+  * `EXCLUDE` on `time`. Exporters derive the `events_export_timestamp`
+    metric from it.
+  * `EXCLUDE` on a sub-path of an envelope field, for example
+    `node_labels.zone`. Only whole envelope fields can be trimmed.
+
+  `EXCLUDE` filters may instead trim the envelope fields `node_name`,
+  `cluster_name` and `node_labels` to reduce the size of individual events.
+
 ### Helm Values
 
 * TBD

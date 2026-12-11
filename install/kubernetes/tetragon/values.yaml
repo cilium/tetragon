@@ -137,6 +137,10 @@ tetragon:
   #   {"fields": "parent", "action": "EXCLUDE"}
   #   {"event_set": ["PROCESS_KPROBE"], "fields": "process", "action": "INCLUDE"}
   #
+  # An EXCLUDE filter may also trim the envelope fields node_name, cluster_name and
+  # node_labels to reduce per-event size. Envelope fields cannot be used in INCLUDE
+  # filters, and time is never excludeable.
+  #
   fieldFilters: ""
   # -- Filters to redact secrets from the args fields in Tetragon events. To perform
   # redactions, redaction filters define RE2 regular expressions in the `redact`
