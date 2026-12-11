@@ -38,6 +38,9 @@ func GetDefaultPrograms() []*program.Program {
 	if BPFProcScanEnabled() {
 		progs = append(progs, BpfProcScan)
 	}
+	if !config.EnableRhel7Progs() && !BPFProcScanEnabled() {
+		progs = append(progs, ProcTaskName)
+	}
 	return progs
 }
 
@@ -65,6 +68,9 @@ func GetDefaultMaps() []*program.Map {
 	}
 	if BPFProcScanEnabled() {
 		maps = append(maps, BpfProcScanMap)
+	}
+	if !config.EnableRhel7Progs() {
+		maps = append(maps, ProcScanPidCgroupIDMap)
 	}
 	if config.EnableV511Progs() {
 		maps = append(maps, RodataConfigMap)

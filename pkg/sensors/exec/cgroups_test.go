@@ -13,10 +13,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/cilium/ebpf"
 
 	"github.com/cilium/tetragon/pkg/api/ops"
 	"github.com/cilium/tetragon/pkg/api/processapi"
@@ -1426,4 +1429,60 @@ func TestCgroupMissedTrackingErrMetrics(t *testing.T) {
 	}
 
 	assert.True(t, foundMissedTrackingError, "Expected to find ENOENT error metric from bpf_cgroup.h")
+}
+
+// Test that reading /proc/<pid>/comm populates the tg_proc_scan_pid_cgroupid
+// map with the same cgroup id that is found via procfs, and that
+// cgroups.CgroupIDFromPID uses that entry.
+func TestProcScanPidCgroupID(t *testing.T) {
+	testutils.CaptureLog(t, logger.GetLogger())
+
+	option.Config.HubbleLib = tus.Conf().TetragonLib
+
+	// With the BPF proc scan the map is filled by the scan, and the
+	// proc_task_name hook this test relies on is not loaded.
+	disableBpfProcScan := option.Config.DisableBpfProcScan
+	option.Config.DisableBpfProcScan = true
+	t.Cleanup(func() { option.Config.DisableBpfProcScan = disableBpfProcScan })
+
+	tus.LoadInitialSensor(t)
+	require.NoError(t, confmap.UpdateTgRuntimeConf(bpf.MapPrefixPath(), os.Getpid()))
+
+	m, err := ebpf.LoadPinnedMap(filepath.Join(bpf.MapPrefixPath(), cgroups.ProcScanPidCgroupIDMapName), nil)
+	require.NoError(t, err)
+	defer m.Close()
+
+	pid := uint32(os.Getpid())
+	_ = m.Delete(pid)
+
+	// no map entry, so this uses the procfs fallback
+	want, err := cgroups.CgroupIDFromPID(pid)
+	require.NoError(t, err)
+	require.NotZero(t, want)
+
+	_, err = os.ReadFile(filepath.Join(option.Config.ProcFS, strconv.Itoa(int(pid)), "comm"))
+	require.NoError(t, err)
+
+	var got uint64
+	require.NoError(t, m.Lookup(pid, &got), "reading comm should populate the map")
+	require.Equal(t, want, got)
+
+	cgID, err := cgroups.CgroupIDFromPID(pid)
+	require.NoError(t, err)
+	require.Equal(t, want, cgID)
+
+	require.NoError(t, cgroups.ClearProcScanPidCgroupIDMap())
+	require.ErrorIs(t, m.Lookup(pid, &got), ebpf.ErrKeyNotExist, "ClearProcScanPidCgroupIDMap should remove all entries")
+
+	// once disabled, reading comm should no longer populate the map
+	t.Cleanup(func() {
+		if v, err := confmap.ReadTgRuntimeConf(bpf.MapPrefixPath()); err == nil {
+			v.ProcScanPidCgroupIDDisabled = 0
+			_ = confmap.UpdateConfMap(bpf.MapPrefixPath(), v)
+		}
+	})
+	require.NoError(t, confmap.DisableProcScanPidCgroupID(bpf.MapPrefixPath()))
+	_, err = os.ReadFile(filepath.Join(option.Config.ProcFS, strconv.Itoa(int(pid)), "comm"))
+	require.NoError(t, err)
+	require.ErrorIs(t, m.Lookup(pid, &got), ebpf.ErrKeyNotExist, "disabled procfs walk should not populate the map")
 }

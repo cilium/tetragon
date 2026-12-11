@@ -18,8 +18,10 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/cilium/ebpf"
 	"golang.org/x/sys/unix"
 
+	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/logger/logfields"
 
 	"github.com/cilium/tetragon/pkg/defaults"
@@ -96,6 +98,47 @@ func (code CgroupModeCode) String() string {
 		CGROUP_HYBRID:  "Hybrid mode (Cgroupv1 and Cgroupv2)",
 		CGROUP_UNIFIED: "Unified mode (Cgroupv2)",
 	}[code]
+}
+
+// initCgroupNsIno is the inode number of the initial cgroup namespace
+// (PROC_CGROUP_INIT_INO in the kernel).
+const initCgroupNsIno = 0xEFFFFFFB
+
+var cgroupNsCheck struct {
+	once sync.Once
+	err  error
+}
+
+// CheckCgroupNamespace returns an error if this process runs in its own cgroup
+// namespace, i.e. not in the initial one. There, cgroup paths of processes in
+// other cgroups are relative to the namespace root, and cgroup ids can not be
+// reliably determined from procfs. The check is done, and the error logged,
+// only once.
+func CheckCgroupNamespace() error {
+	cgroupNsCheck.once.Do(func() {
+		nsPath := filepath.Join(option.Config.ProcFS, "self", "ns", "cgroup")
+		cgroupNsCheck.err = checkCgroupNamespace(nsPath, initCgroupNsIno)
+	})
+	return cgroupNsCheck.err
+}
+
+func checkCgroupNamespace(nsPath string, initIno uint64) error {
+	var st unix.Stat_t
+
+	if err := unix.Stat(nsPath, &st); err != nil {
+		// Kernels before 4.6 have no cgroup namespaces.
+		if !errors.Is(err, os.ErrNotExist) {
+			logger.GetLogger().Warn("Failed to detect cgroup namespace", "path", nsPath, logfields.Error, err)
+		}
+		return nil
+	}
+
+	if st.Ino == initIno {
+		return nil
+	}
+
+	logger.GetLogger().Error("tetragon is running in its own cgroup namespace and can not reliably determine cgroup ids of processes running in other cgroups. this will affect components that rely on pid to cgroup mappings. as a workaround, run tetragon in privileged mode")
+	return errors.New("tetragon is running in its own cgroup namespace")
 }
 
 // DetectCgroupFSMagic() runs by default DetectCgroupMode()
@@ -729,8 +772,104 @@ func HostCgroupRoot() (string, error) {
 	return "", fmt.Errorf("failed to set cgroup root: %w", err)
 }
 
+var (
+	// Cached handle to the pinned tg_proc_scan_pid_cgroupid map, so that
+	// lookups during the procfs walk do not have to re-open the pin each time.
+	procScanPidCgroupIDMapMu sync.Mutex
+	procScanPidCgroupIDMap   *ebpf.Map
+)
+
+func procScanPidCgroupIDMapPath() string {
+	return filepath.Join(bpf.MapPrefixPath(), ProcScanPidCgroupIDMapName)
+}
+
+// closeProcScanPidCgroupIDMapLocked must be called with procScanPidCgroupIDMapMu held.
+func closeProcScanPidCgroupIDMapLocked() {
+	if procScanPidCgroupIDMap != nil {
+		procScanPidCgroupIDMap.Close()
+		procScanPidCgroupIDMap = nil
+	}
+}
+
+// cgroupIDFromProcScanPidCgroupIDMap looks up the cgroup id of pid in the BPF map
+// populated by the base sensor when /proc/<pid>/comm is read.
+func cgroupIDFromProcScanPidCgroupIDMap(pid uint32) (uint64, bool) {
+	procScanPidCgroupIDMapMu.Lock()
+	defer procScanPidCgroupIDMapMu.Unlock()
+
+	if procScanPidCgroupIDMap == nil {
+		m, err := ebpf.LoadPinnedMap(procScanPidCgroupIDMapPath(), nil)
+		if err != nil {
+			return 0, false
+		}
+		procScanPidCgroupIDMap = m
+	}
+
+	var cgID uint64
+	if err := procScanPidCgroupIDMap.Lookup(pid, &cgID); err != nil || cgID == 0 {
+		// The cached handle may refer to a map that is no longer pinned
+		// (e.g., the base sensor was reloaded), so re-open it on the next call.
+		closeProcScanPidCgroupIDMapLocked()
+		return 0, false
+	}
+	return cgID, true
+}
+
+// ClearProcScanPidCgroupIDMap removes all entries from the tg_proc_scan_pid_cgroupid BPF
+// map and releases the cached handle to it. It is a no-op if the map is not
+// pinned.
+func ClearProcScanPidCgroupIDMap() error {
+	procScanPidCgroupIDMapMu.Lock()
+	closeProcScanPidCgroupIDMapLocked()
+	procScanPidCgroupIDMapMu.Unlock()
+
+	m, err := ebpf.LoadPinnedMap(procScanPidCgroupIDMapPath(), nil)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	defer m.Close()
+
+	// Collect keys first: deleting while iterating a hash map can skip entries.
+	var (
+		pid  uint32
+		cgID uint64
+		pids []uint32
+	)
+	iter := m.Iterate()
+	for iter.Next(&pid, &cgID) {
+		pids = append(pids, pid)
+	}
+	if err := iter.Err(); err != nil {
+		return err
+	}
+
+	for _, p := range pids {
+		if err := m.Delete(p); err != nil && !errors.Is(err, ebpf.ErrKeyNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 // CgroupIDFromPID returns the cgroup id for a given pid.
+//
+// It first checks the tg_proc_scan_pid_cgroupid BPF map, and falls back to
+// reading /proc/<pid>/cgroup if there is no entry for pid.
 func CgroupIDFromPID(pid uint32) (uint64, error) {
+	if cgID, ok := cgroupIDFromProcScanPidCgroupIDMap(pid); ok {
+		return cgID, nil
+	}
+	return cgroupIDFromPIDProcFS(pid)
+}
+
+func cgroupIDFromPIDProcFS(pid uint32) (uint64, error) {
+	if err := CheckCgroupNamespace(); err != nil {
+		return 0, err
+	}
+
 	cgroupFile := fmt.Sprintf("%s/%d/cgroup", option.Config.ProcFS, pid)
 	data, err := os.ReadFile(cgroupFile)
 	if err != nil {

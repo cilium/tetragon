@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/cilium/tetragon/pkg/bpf"
+	"github.com/cilium/tetragon/pkg/cgroups"
 	"github.com/cilium/tetragon/pkg/config"
 	"github.com/cilium/tetragon/pkg/errmetrics"
 	"github.com/cilium/tetragon/pkg/execvemapupdater"
@@ -82,6 +83,13 @@ var (
 		"kprobe",
 	).SetPolicy(sensors.BaseSensorName)
 
+	// ProcTaskName records the cgroup id of a process whenever its
+	// /proc/<pid>/{comm,stat,status} is read (via proc_task_name), so that
+	// the procfs walk at startup can look up cgroup ids from a map rather
+	// than parsing /proc/<pid>/cgroup. It's not loaded when BpfProcScan is
+	// enabled, which fills the same map during the scan.
+	ProcTaskName = procTaskNameProgram()
+
 	/* Event Ring map */
 	TCPMonMap     = program.MapBuilder("tcpmon_map", Execve)
 	RingBufEvents = program.MapBuilder(RingBufMapName, Execve, Exit, Fork)
@@ -107,7 +115,23 @@ var (
 	MatchBinariesGenMap = program.MapBuilder(mbset.GenName, Execve)
 
 	ErrMetricsMap = program.MapBuilder(errmetrics.MapName, Execve)
+
+	ProcScanPidCgroupIDMap = program.MapBuilder(cgroups.ProcScanPidCgroupIDMapName, ProcTaskName, BpfProcScan)
 )
+
+func procTaskNameProgram() *program.Program {
+	p := program.Builder(
+		"bpf_proc_task_name.o",
+		"proc_task_name",
+		"kprobe/proc_task_name",
+		"tg_procfs_walk_proc_task_name",
+		"kprobe",
+	).SetPolicy(sensors.BaseSensorName)
+	// This is an optimization only: cgroups.CgroupIDFromPID falls back
+	// to procfs if the map has no entry, so do not fail if it can't load.
+	p.ErrorFatal = false
+	return p
+}
 
 func parseExecveMapSize(str string) (int, error) {
 	// set entries based on size

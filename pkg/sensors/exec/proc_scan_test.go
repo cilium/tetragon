@@ -31,6 +31,7 @@ import (
 	"github.com/cilium/tetragon/pkg/reader/namespace"
 	"github.com/cilium/tetragon/pkg/reader/proc"
 	"github.com/cilium/tetragon/pkg/sensors/base"
+	"github.com/cilium/tetragon/pkg/sensors/config/confmap"
 	"github.com/cilium/tetragon/pkg/sensors/exec/execvemap"
 	tus "github.com/cilium/tetragon/pkg/testutils/sensors"
 )
@@ -224,4 +225,44 @@ func TestBPFProcScanContainer(t *testing.T) {
 	cgrpid, err := cgroups.CgroupIDFromPID(pid)
 	require.NoError(t, err)
 	require.Equal(t, cgrpid, e.Kube.Cgrpid)
+}
+
+// TestBPFProcScanPidCgroupID checks that the BPF process scan fills
+// tg_proc_scan_pid_cgroupid for processes started before tetragon, with the
+// same cgroup id that is found via procfs.
+func TestBPFProcScanPidCgroupID(t *testing.T) {
+	if !base.BPFProcScanEnabled() {
+		t.Skip("BPF process scan not supported")
+	}
+
+	// Start the process before loading the base sensor, so that it's only
+	// seen by the scan.
+	cmd := exec.Command("/bin/sleep", "1000")
+	require.NoError(t, cmd.Start())
+	t.Cleanup(func() {
+		cmd.Process.Kill()
+		cmd.Wait()
+	})
+	pid := uint32(cmd.Process.Pid)
+
+	// Like tetragon does, set the runtime config (cgroup fs magic) before
+	// the scan, which only records the cgroup id when it's set.
+	tus.LoadSensor(t, base.GetInitialSensorTest(t))
+	require.NoError(t, confmap.UpdateTgRuntimeConf(bpf.MapPrefixPath(), os.Getpid()))
+	_, err := procevents.RunProcScan()
+	require.NoError(t, err)
+
+	m, err := ebpf.LoadPinnedMap(filepath.Join(bpf.MapPrefixPath(), cgroups.ProcScanPidCgroupIDMapName), nil)
+	require.NoError(t, err)
+	defer m.Close()
+
+	var got uint64
+	require.NoError(t, m.Lookup(pid, &got), "pid %d not in tg_proc_scan_pid_cgroupid", pid)
+	require.NotZero(t, got)
+
+	// without the map entry, the cgroup id is read from procfs
+	require.NoError(t, m.Delete(pid))
+	want, err := cgroups.CgroupIDFromPID(pid)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
 }

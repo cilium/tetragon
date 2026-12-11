@@ -26,6 +26,8 @@ struct tetragon_conf {
 	__u64 tg_cgrpid; /* Tetragon current cgroup ID to avoid filtering blocking itself */
 	__u64 cgrp_fs_magic; /* Cgroupv1 or Cgroupv2 */
 	__u8 pad[8];
+	__u32 proc_scan_pid_cgroupid_disabled; /* If set, stop populating tg_proc_scan_pid_cgroupid */
+	__u32 pad2;
 }; // All fields aligned so no 'packed' attribute.
 
 /* Tetragon runtime configuration storage.

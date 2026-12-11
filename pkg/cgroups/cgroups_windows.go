@@ -52,12 +52,20 @@ func DetectCgroupFSMagic() (uint64, error) {
 	return CGROUP_UNSET_VALUE, constants.ErrWindowsNotSupported
 }
 
+func CheckCgroupNamespace() error {
+	return nil
+}
+
 func HostCgroupRoot() (string, error) {
 	return "", constants.ErrWindowsNotSupported
 }
 
 func CgroupIDFromPID(_ uint32) (uint64, error) {
 	return 0, constants.ErrWindowsNotSupported
+}
+
+func ClearProcScanPidCgroupIDMap() error {
+	return nil
 }
 
 func GetCgroupIDFromSubCgroup(_ string) (uint64, error) {
