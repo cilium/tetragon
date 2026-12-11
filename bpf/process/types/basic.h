@@ -2545,47 +2545,17 @@ FUNC_INLINE void do_action_signal(int signal)
 #endif /* __LARGE_BPF_PROG */
 
 #ifdef __LARGE_BPF_PROG
-FUNC_INLINE bool
-rate_limit(__u64 ratelimit_interval, __u64 ratelimit_scope, struct msg_generic_kprobe *e)
+/* Copy up to KEY_BYTES_PER_ARG bytes of each entry argument, with its read
+ * status, into the cleared @dst. @dst needs 128 bytes of headroom past
+ * RATELIMIT_ARGS_SIZE for the verifier.
+ */
+FUNC_INLINE void
+rate_limit_args(struct msg_generic_kprobe *e, __u8 *dst)
 {
-	__u64 curr_time = tg_get_ktime();
-	__u64 *last_repeat_entry;
-	struct ratelimit_key *key;
-	void *ro_heap;
-	__u32 zero = 0;
 	__u32 index = 0;
 	__u32 key_index = 0;
 	int arg_size;
 	int i;
-	__u8 *dst;
-
-	if (!ratelimit_interval)
-		return false;
-
-	key = ratelimit_heap_get();
-	if (!key)
-		return false;
-	ro_heap = map_lookup_elem(&heap_ro_zero, &zero);
-
-	key->func_id = e->func_id;
-	key->action = e->action;
-	switch (ratelimit_scope) {
-	case ACTION_RATE_LIMIT_SCOPE_THREAD:
-		key->tid = e->tid;
-		break;
-	case ACTION_RATE_LIMIT_SCOPE_PROCESS:
-		key->tid = e->current.pid;
-		break;
-	case ACTION_RATE_LIMIT_SCOPE_GLOBAL:
-		key->tid = 0;
-		break;
-	default:
-		return false;
-	}
-
-	// Clean the heap
-	probe_read(key->data, MAX_POSSIBLE_ARGS * KEY_BYTES_PER_ARG, ro_heap);
-	dst = key->data;
 
 	for (i = 0; i < MAX_POSSIBLE_ARGS; i++) {
 		if (arg_idx(i) == -1)
@@ -2610,6 +2580,117 @@ rate_limit(__u64 ratelimit_interval, __u64 ratelimit_scope, struct msg_generic_k
 			index += arg_size;
 		}
 	}
+}
+
+#if defined(GENERIC_KPROBE) || defined(GENERIC_UPROBE) || defined(GENERIC_FENTRY)
+/* Save the entry arguments' part of the rate limit key for the return probe,
+ * if a return selector rate limits.
+ */
+FUNC_INLINE void
+rate_limit_save_args(struct msg_generic_kprobe *e)
+{
+	struct retprobe_key retkey = {
+		.id = e->func_id,
+		.tid = e->retprobe_id,
+	};
+	struct event_config *config;
+	struct ratelimit_key *key;
+	void *ro_heap;
+	__u32 zero = 0;
+
+	config = map_lookup_elem(&config_map, &e->idx);
+	if (!config || !(config->flags & EVENT_CONFIG_FLAG_RETURN_RATE_LIMIT))
+		return;
+	key = ratelimit_heap_get();
+	if (!key)
+		return;
+	ro_heap = map_lookup_elem(&heap_ro_zero, &zero);
+	probe_read(key->data, RATELIMIT_ARGS_SIZE, ro_heap);
+	rate_limit_args(e, key->data);
+	map_update_elem(&ratelimit_args_map, &retkey, key->data, BPF_ANY);
+}
+#endif
+
+#if defined(GENERIC_KRETPROBE) || defined(GENERIC_URETPROBE) || defined(GENERIC_FEXIT)
+/* Copy the entry arguments' part of the rate limit key, which the entry saved,
+ * followed by up to KEY_BYTES_PER_ARG bytes of the return value, into the
+ * cleared @dst. Return false if the entry didn't save the arguments.
+ */
+FUNC_INLINE bool
+rate_limit_ret_args(struct msg_generic_kprobe *e, __u8 *dst)
+{
+	struct retprobe_key retkey = {
+		.id = e->func_id,
+		.tid = e->retprobe_id,
+	};
+	__u8 *args;
+	int ret_size;
+
+	args = map_lookup_elem(&ratelimit_args_map, &retkey);
+	if (!args)
+		return false;
+	probe_read(dst, RATELIMIT_ARGS_SIZE, args);
+	map_delete_elem(&ratelimit_args_map, &retkey);
+
+	/* The return message starts with the entry ktime, followed by the
+	 * return value.
+	 */
+	ret_size = (int)e->common.size - (int)sizeof(__u64);
+	if (ret_size > 0) {
+		if (ret_size > KEY_BYTES_PER_ARG)
+			ret_size = KEY_BYTES_PER_ARG;
+		asm volatile("%[ret_size] &= 0x3f;\n"
+			     : [ret_size] "+r"(ret_size)
+			     :);
+		probe_read(&dst[RATELIMIT_ARGS_SIZE], ret_size, &e->args[sizeof(__u64)]);
+	}
+	return true;
+}
+#endif
+
+FUNC_INLINE bool
+rate_limit(__u64 ratelimit_interval, __u64 ratelimit_scope, struct msg_generic_kprobe *e)
+{
+	__u64 curr_time = tg_get_ktime();
+	__u64 *last_repeat_entry;
+	struct ratelimit_key *key;
+	void *ro_heap;
+	__u32 zero = 0;
+
+	if (!ratelimit_interval)
+		return false;
+
+	key = ratelimit_heap_get();
+	if (!key)
+		return false;
+	ro_heap = map_lookup_elem(&heap_ro_zero, &zero);
+
+	key->func_id = e->func_id;
+	switch (ratelimit_scope) {
+	case ACTION_RATE_LIMIT_SCOPE_THREAD:
+		key->tid = e->tid;
+		break;
+	case ACTION_RATE_LIMIT_SCOPE_PROCESS:
+		key->tid = e->current.pid;
+		break;
+	case ACTION_RATE_LIMIT_SCOPE_GLOBAL:
+		key->tid = 0;
+		break;
+	default:
+		return false;
+	}
+
+	// Clean the heap
+	probe_read(key->data, sizeof(key->data), ro_heap);
+#if defined(GENERIC_KRETPROBE) || defined(GENERIC_URETPROBE) || defined(GENERIC_FEXIT)
+	/* Without the entry arguments, events that differ in them would be
+	 * treated as repeats, so don't rate limit.
+	 */
+	if (!rate_limit_ret_args(e, key->data))
+		return false;
+#else
+	rate_limit_args(e, key->data);
+#endif
 
 	last_repeat_entry = map_lookup_elem(&ratelimit_map, key);
 	if (last_repeat_entry) {
