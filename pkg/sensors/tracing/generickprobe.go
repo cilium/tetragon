@@ -624,11 +624,8 @@ func createGenericKprobeSensor(
 	dups := NewDupInstance()
 
 	for i := range kprobes {
-		if err := appendMacrosSelectors(kprobes[i].Selectors, spec.SelectorsMacros); err != nil {
-			return nil, fmt.Errorf("append macros selectors: %w", err)
-		}
-		// Checked after macro expansion so that actions added by macros are
-		// rejected too.
+		// Selectors macros are expanded in PolicyHandler, so actions added by
+		// macros are rejected too.
 		// TODO support enforcement for fentries
 		if isFentry(typ) && selectors.HasEnforcementAction(kprobes[i].Selectors) {
 			return nil, ErrFentryEnforcement
