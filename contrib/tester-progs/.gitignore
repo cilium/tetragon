@@ -10,6 +10,7 @@ exit-leader
 exit-tester
 exit-code
 libuprobe.so
+libuprobe-musl.so
 uprobe-test-1
 uprobe-test-2
 lseek-pipe
@@ -45,6 +46,7 @@ uprobe-caller.btf
 uprobe-null
 uprobe-null.btf
 /uprobe-simple
+/uprobe-simple-musl
 /uprobe-selector-targets-1
 /uprobe-selector-targets-2
 /uprobe-execve

@@ -21,6 +21,8 @@ runs:
         sudo apt-get update
         sudo apt-get install -y jq
         sudo apt-get install -y libelf-dev netcat-traditional libcap-dev gcc pahole llvm
+        # musl-gcc, for the musl tester-progs
+        sudo apt-get install -y musl-tools
         echo `which clang`
         echo `which llc`
         echo `clang --version`
