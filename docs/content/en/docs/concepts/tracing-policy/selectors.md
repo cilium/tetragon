@@ -1006,7 +1006,7 @@ States can be scoped to a `System`, `Process`, or `Thread`.
 per policy by default. Each state that is set for a process or thread uses one
 entry. Configure the map capacity globally with `--state-scoped-map-size`, or
 override it for one policy using the
-[`state-scoped-map-size` option](../options/#state-scoped-map-size).
+[`state-scoped-map-size` option](/docs/concepts/tracing-policy/options/#state-scoped-map-size).
 
 When the map is full, setting a new state fails instead of replacing another
 state. Tetragon records such failures in the
