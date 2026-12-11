@@ -34,7 +34,7 @@ This option sets the maximum number of entries in the policy's map for
 non-`System` scoped states. These states share one map across all hooks
 in the policy. Each state that is set for a process or thread uses one entry
 until an `UpdateState` action deletes it, even after the process or thread
-exited, see [stateful policies](../selectors/#matchstates). When the map is full,
+exited, see [stateful policies](/docs/concepts/tracing-policy/selectors/#matchstates). When the map is full,
 setting a new state fails.
 
 When not set, the map is sized by the `--state-scoped-map-size` daemon flag
