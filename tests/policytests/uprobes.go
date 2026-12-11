@@ -1633,3 +1633,57 @@ spec:
 		ActCountChecker: policytest.ActionCounts{Post: &posts},
 	}
 }).RegisterAtInit()
+
+// Nested calls of a function on the same thread, such as recursive calls, each
+// get their own event, with the arguments and return value of that call.
+var _ = policytest.NewBuilder("uretprobe-recursion").WithLabels("uprobes").
+	WithSkip(func(si *policytest.SkipInfo) string {
+		if si.ParamValues["DisableUprobeMulti"] != true && !si.AgentInfo.Probes[bpf.UprobeMultiProbe] {
+			return "need uprobe multi support"
+		}
+		return ""
+	}).WithParameter(policytest.Parameter{
+	Name:    "DisableUprobeMulti",
+	Default: false,
+	Values:  []any{false, true},
+	Help:    "value of the disable-uprobe-multi policy option",
+}).WithPolicyTemplate(`
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "uretprobe-recursion"
+spec:
+  options:
+  - name: "disable-uprobe-multi"
+    value: "{{ .DisableUprobeMulti }}"
+  uprobes:
+  - path: {{ testBinary "regs-override" }}
+    symbols:
+    - test_recurse
+    args:
+    - index: 0
+      type: "int"
+    return: true
+    returnArg:
+      index: 0
+      type: "int"
+`).AddScenario(func(c *policytest.Conf) *policytest.Scenario {
+	bin := c.TestBinary("regs-override")
+	const depth = 3
+	var checkers []ec.EventChecker
+	// test_recurse(d) returns d, for d from depth down to 0.
+	for d := depth; d >= 0; d-- {
+		arg := ec.NewKprobeArgumentChecker().WithIntArg(int32(d))
+		checkers = append(checkers, ec.NewProcessUprobeChecker(fmt.Sprintf("depth %d", d)).
+			WithProcess(ec.NewProcessChecker().WithBinary(sm.Full(bin))).
+			WithSymbol(sm.Full("test_recurse")).
+			WithArgs(ec.NewKprobeArgumentListMatcher().
+				WithOperator(lc.Ordered).
+				WithValues(arg, arg)))
+	}
+	return &policytest.Scenario{
+		Name:         "call a function recursively",
+		Trigger:      policytest.NewCmdTrigger(bin, "5", strconv.Itoa(depth)).ExpectExitCode(0),
+		EventChecker: ec.NewUnorderedEventChecker(checkers...),
+	}
+}).RegisterAtInit()
