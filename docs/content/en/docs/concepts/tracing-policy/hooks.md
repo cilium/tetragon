@@ -135,6 +135,14 @@ attaches at function exit, where the return value is available. Setting
 `return: true` is what attaches the `fexit` program, see
 [Return values](#return-values) for more details on `return` and `returnArg`.
 
+{{< warning >}}
+With a return probe (`return: true` or a `returnCopy` argument), fentry can't
+tell apart nested calls of the same function on a thread, such as recursive
+calls. Only the innermost call is matched with its return: the events of the
+outer calls are lost, and their return selectors and actions don't run. Use a
+kprobe to trace the return values of recursive functions.
+{{< /warning >}}
+
 System calls can be traced with fentry as well. As with kprobes, set the
 `syscall` field to `true` in that case, so that Tetragon knows the traced
 function uses the system call ABI and reads its arguments accordingly. The

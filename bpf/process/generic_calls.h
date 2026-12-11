@@ -151,7 +151,7 @@ copy_char_buf(void *ctx, long off, unsigned long arg, int argm,
 		int ret = return_error(s, char_buf_saved_for_retprobe);
 		__u64 retid = retprobe_map_get_key(ctx);
 
-		retprobe_map_set(e->func_id, retid, e->common.ktime, arg);
+		retprobe_map_set(e->func_id, retid, retprobe_sp(ctx), e->common.ktime, arg);
 		return ret;
 	}
 	return __copy_char_buf(ctx, off, arg, get_arg_meta(argm, e), has_max_data(argm), e);
@@ -695,7 +695,7 @@ generic_process_event(void *ctx, struct bpf_map_def *tailcals, int process)
 		 * do it where it makes most sense.
 		 */
 		else if (errv < 0)
-			return filter_args_reject(e->func_id);
+			return filter_args_reject(ctx, e->func_id);
 	}
 	e->common.size = total;
 	/* Continue to process other arguments. */
@@ -777,7 +777,7 @@ generic_process_event_and_setup(struct pt_regs *ctx, struct bpf_map_def *tailcal
 	/* If return arg is needed mark retprobe */
 	ty = config->argreturn;
 	if (ty > 0)
-		retprobe_map_set(e->func_id, e->retprobe_id, e->common.ktime, 1);
+		retprobe_map_set(e->func_id, e->retprobe_id, retprobe_sp(ctx), e->common.ktime, 1);
 #endif
 
 #ifdef GENERIC_FENTRY
@@ -808,7 +808,7 @@ generic_process_event_and_setup(struct pt_regs *ctx, struct bpf_map_def *tailcal
 	/* If return arg is needed mark retprobe */
 	ty = config->argreturn;
 	if (ty > 0)
-		retprobe_map_set(e->func_id, e->retprobe_id, e->common.ktime, 1);
+		retprobe_map_set(e->func_id, e->retprobe_id, retprobe_sp(ctx), e->common.ktime, 1);
 #endif
 
 #ifdef GENERIC_LSM
@@ -835,7 +835,7 @@ generic_process_event_and_setup(struct pt_regs *ctx, struct bpf_map_def *tailcal
 	/* If return arg is needed mark retprobe */
 	ty = config->argreturn;
 	if (ty > 0)
-		retprobe_map_set(e->func_id, e->retprobe_id, e->common.ktime, 1);
+		retprobe_map_set(e->func_id, e->retprobe_id, retprobe_sp(ctx), e->common.ktime, 1);
 #endif
 
 #ifdef GENERIC_USDT
@@ -1353,7 +1353,7 @@ FUNC_INLINE int generic_retprobe(void *ctx, struct bpf_map_def *calls, unsigned 
 	pid_tgid = get_current_pid_tgid();
 	e->tid = (__u32)pid_tgid;
 
-	if (!retprobe_map_get(e->func_id, e->retprobe_id, &info))
+	if (!retprobe_map_get(e->func_id, e->retprobe_id, retprobe_sp(ctx), &info))
 		return 0;
 
 	/* The return heap is fresh (or, for kprobes, may belong to another
@@ -1582,7 +1582,7 @@ FUNC_INLINE int filter_args(void *ctx, struct bpf_map_def *tailcalls,
 	 * have their arg filters run.
 	 */
 	if (selidx > SELECTORS_ACTIVE)
-		return filter_args_reject(e->func_id);
+		return filter_args_reject(ctx, e->func_id);
 
 	if (e->sel.active[selidx]) {
 		int pass = selector_arg_offset(ctx, tailcalls, f, e, selidx, is_entry, arg);
@@ -1657,6 +1657,7 @@ FUNC_INLINE long generic_filter_arg(void *ctx, struct bpf_map_def *tailcalls,
 		struct retprobe_key retkey = {
 			.id = e->func_id,
 			.tid = e->retprobe_id,
+			.sp = retprobe_sp(ctx),
 		};
 
 		info = map_lookup_elem(&retprobe_map, &retkey);
@@ -1703,7 +1704,7 @@ FUNC_INLINE long generic_filter_arg(void *ctx, struct bpf_map_def *tailcalls,
 			}
 		}
 		// reject if we did not attempt to tailcall, or if tailcall failed.
-		return filter_args_reject(e->func_id);
+		return filter_args_reject(ctx, e->func_id);
 	}
 
 	// If pass >1 then we need to consult the selector actions

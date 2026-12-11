@@ -1399,7 +1399,8 @@ copy_char_iovec(void *ctx, long off, unsigned long arg, int argm,
 		int ret = return_error(s, char_buf_saved_for_retprobe);
 		u64 retid = retprobe_map_get_key(ctx);
 
-		retprobe_map_set_iovec(e->func_id, retid, e->common.ktime, arg, meta);
+		retprobe_map_set_iovec(e->func_id, retid, retprobe_sp(ctx), e->common.ktime, arg,
+				       meta);
 		return ret;
 	}
 	return __copy_char_iovec(off, arg, meta, 0, e);
@@ -2510,10 +2511,10 @@ selector_arg_offset(void *ctx, struct bpf_map_def *tailcalls,
 	return seloff + filters->arglen;
 }
 
-FUNC_INLINE int filter_args_reject(u64 id)
+FUNC_INLINE int filter_args_reject(void *ctx, u64 id)
 {
 	u64 tid = get_current_pid_tgid();
-	retprobe_map_clear(id, tid);
+	retprobe_map_clear(id, tid, retprobe_sp(ctx));
 	return 0;
 }
 
