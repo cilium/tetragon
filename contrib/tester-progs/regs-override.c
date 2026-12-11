@@ -4,6 +4,11 @@
 
 #define __naked __attribute__((naked))
 #define noinline __attribute__((noinline))
+#if defined(__clang__)
+#define notailcall __attribute__((disable_tail_calls))
+#else
+#define notailcall __attribute__((optimize("no-optimize-sibling-calls")))
+#endif
 
 #if defined(__x86_64__)
 static __naked int test_1()
@@ -101,6 +106,18 @@ static unsigned long test_3()
 
 static volatile int return_body_ran;
 
+/* Returns depth after calling itself depth times, so each call returns its own
+ * argument. notailcall keeps the compiler from turning the recursion into a
+ * loop or tail calls, which would leave one frame and one return for all the
+ * calls.
+ */
+static noinline notailcall int test_recurse(int depth)
+{
+	if (depth <= 0)
+		return 0;
+	return test_recurse(depth - 1) + 1;
+}
+
 static noinline const char *test_return_string(const char *value)
 {
 	return_body_ran = 1;
@@ -137,6 +154,14 @@ int main(int argc, char **argv)
 		if (!strcmp(argv[3], "NULL"))
 			return value == NULL ? 0 : -1;
 		return value && !strcmp(value, argv[3]) ? 0 : -1;
+	}
+	case 5: {
+		int depth;
+
+		if (argc != 3)
+			return -1;
+		depth = atoi(argv[2]);
+		return test_recurse(depth) == depth ? 0 : -1;
 	}
 	}
 
