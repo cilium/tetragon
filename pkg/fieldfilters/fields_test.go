@@ -219,7 +219,9 @@ func TestEmptyFieldFilter(t *testing.T) {
 
 func TestEmptyFieldFilterTopLevelInformation(t *testing.T) {
 	ev := &tetragon.GetEventsResponse{
-		NodeName: "foobarqux",
+		NodeName:    "foobarqux",
+		ClusterName: "foobarcluster",
+		NodeLabels:  map[string]string{"zone": "a"},
 		Time: &timestamppb.Timestamp{
 			Seconds: 1000,
 			Nanos:   1000,
@@ -236,7 +238,122 @@ func TestEmptyFieldFilterTopLevelInformation(t *testing.T) {
 	require.NoError(t, err)
 	ev, _ = filter.Filter(ev)
 	assert.NotEmpty(t, ev.NodeName, "node name must not be empty")
+	assert.NotEmpty(t, ev.ClusterName, "cluster name must not be empty")
+	assert.NotEmpty(t, ev.NodeLabels, "node labels must not be empty")
 	assert.NotEmpty(t, ev.Time, "timestamp must not be empty")
+}
+
+// envelopeTestEvent returns an event that has every envelope field set as well
+// as a populated event subtree, so tests can assert which of them survive a
+// field filter.
+func envelopeTestEvent() *tetragon.GetEventsResponse {
+	return &tetragon.GetEventsResponse{
+		NodeName:    "foobarqux",
+		ClusterName: "foobarcluster",
+		NodeLabels:  map[string]string{"zone": "a"},
+		Time: &timestamppb.Timestamp{
+			Seconds: 1000,
+			Nanos:   1000,
+		},
+		Event: &tetragon.GetEventsResponse_ProcessExec{
+			ProcessExec: &tetragon.ProcessExec{
+				Process: &tetragon.Process{
+					Pid: wrapperspb.UInt32(1337),
+					Uid: wrapperspb.UInt32(0xdeadbeef),
+				},
+				Parent: &tetragon.Process{},
+			},
+		},
+	}
+}
+
+func TestExcludeEnvelopeFields(t *testing.T) {
+	tests := []struct {
+		exclude       string
+		checkExcluded func(t *testing.T, ev *tetragon.GetEventsResponse)
+	}{
+		{"node_name", func(t *testing.T, ev *tetragon.GetEventsResponse) {
+			assert.Empty(t, ev.NodeName, "node name must be excluded")
+		}},
+		{"cluster_name", func(t *testing.T, ev *tetragon.GetEventsResponse) {
+			assert.Empty(t, ev.ClusterName, "cluster name must be excluded")
+		}},
+		{"node_labels", func(t *testing.T, ev *tetragon.GetEventsResponse) {
+			assert.Empty(t, ev.NodeLabels, "node labels must be excluded")
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.exclude, func(t *testing.T) {
+			filter, err := NewExcludeFieldFilter(nil, []string{tt.exclude}, false)
+			require.NoError(t, err)
+
+			ev, err := filter.Filter(envelopeTestEvent())
+			require.NoError(t, err)
+
+			tt.checkExcluded(t, ev)
+
+			// Envelope fields that were not selected for exclusion are kept.
+			if tt.exclude != "node_name" {
+				assert.NotEmpty(t, ev.NodeName, "node name must be preserved")
+			}
+			if tt.exclude != "cluster_name" {
+				assert.NotEmpty(t, ev.ClusterName, "cluster name must be preserved")
+			}
+			if tt.exclude != "node_labels" {
+				assert.NotEmpty(t, ev.NodeLabels, "node labels must be preserved")
+			}
+			// time is never excludeable and must always be preserved.
+			assert.NotEmpty(t, ev.Time, "timestamp must be preserved")
+
+			// Excluding an envelope field must not affect the event subtree.
+			assert.NotEmpty(t, ev.GetProcessExec())
+			assert.NotEmpty(t, ev.GetProcessExec().Process.Pid)
+			assert.NotEmpty(t, ev.GetProcessExec().Process.Uid)
+			assert.NotNil(t, ev.GetProcessExec().Parent)
+		})
+	}
+}
+
+func TestExcludeEnvelopeFieldEventSetGating(t *testing.T) {
+	// A filter scoped to a different event type must not trim the envelope.
+	filter, err := NewExcludeFieldFilter([]tetragon.EventType{tetragon.EventType_PROCESS_EXIT}, []string{"node_labels"}, false)
+	require.NoError(t, err)
+	ev, err := filter.Filter(envelopeTestEvent())
+	require.NoError(t, err)
+	assert.NotEmpty(t, ev.NodeLabels, "node labels must not be excluded for a non-matching event set")
+
+	// A matching event set trims the envelope field.
+	filter, err = NewExcludeFieldFilter([]tetragon.EventType{tetragon.EventType_PROCESS_EXEC}, []string{"node_labels"}, false)
+	require.NoError(t, err)
+	ev, err = filter.Filter(envelopeTestEvent())
+	require.NoError(t, err)
+	assert.Empty(t, ev.NodeLabels, "node labels must be excluded for a matching event set")
+}
+
+func TestIncludeEnvelopeFieldError(t *testing.T) {
+	// Envelope fields cannot be selected per-listener: accepting the path
+	// would either empty the event subtree or silently keep the whole event.
+	_, err := NewIncludeFieldFilter(nil, []string{"node_labels"}, false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `envelope field "node_labels" cannot be used in an INCLUDE filter`)
+
+	_, err = NewIncludeFieldFilter(nil, []string{"process.pid", "node_labels"}, false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "node_labels")
+}
+
+func TestExcludeProtectedEnvelopeFieldError(t *testing.T) {
+	// time is required for timestamp metrics and must not be excludeable.
+	_, err := NewExcludeFieldFilter(nil, []string{"time"}, false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "time")
+}
+
+func TestExcludeNestedEnvelopeFieldError(t *testing.T) {
+	_, err := NewExcludeFieldFilter(nil, []string{"node_labels.zone"}, false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "node_labels.zone")
 }
 
 func TestFieldFilterInvertedEventSet(t *testing.T) {
