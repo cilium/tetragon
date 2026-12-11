@@ -97,24 +97,111 @@ func fixupFieldFilterString(s string) (string, error) {
 	return builder.String(), nil
 }
 
+// eventOneof is the GetEventsResponse oneof that carries the event body.
+var eventOneof = (&tetragon.GetEventsResponse{}).ProtoReflect().Descriptor().Oneofs().ByName("event")
+
+// isEventField reports whether fd belongs to the event oneof. Comparing the
+// oneof descriptor instead of just checking for a nil oneof matters for
+// proto3 optional fields: they are placed in synthetic oneofs and must not be
+// mistaken for event fields.
+func isEventField(fd protoreflect.FieldDescriptor) bool {
+	oneof := fd.ContainingOneof()
+	return oneof != nil && oneof.FullName() == eventOneof.FullName()
+}
+
+// envelopeFieldNames is the set of top-level GetEventsResponse fields that are
+// defined outside the event oneof (e.g. node_name, time, cluster_name,
+// node_labels). These fields are populated by the agent for every event and
+// the same event object is shared by all listeners, so they can only be
+// trimmed per-listener in Filter instead of at injection time.
+//
+// The set is derived from the protobuf descriptor so that a newly added
+// envelope field is rejected explicitly (unless allowlisted below) instead of
+// being silently treated as an event field. Names are normalized the same way
+// as the fieldmask-utils naming function used in NewFieldFilter.
+var envelopeFieldNames = func() map[string]struct{} {
+	names := make(map[string]struct{})
+	fields := (&tetragon.GetEventsResponse{}).ProtoReflect().Descriptor().Fields()
+	for i := range fields.Len() {
+		fd := fields.Get(i)
+		if !isEventField(fd) {
+			names[fixupSnakeCaseString(string(fd.Name()), true)] = struct{}{}
+		}
+	}
+	return names
+}()
+
+// excludeableEnvelopeFields is the allowlist of envelope fields that an
+// EXCLUDE field filter may drop to reduce the size of a single event.
+//
+// "time" is deliberately absent: exporters derive timestamp metrics from it,
+// so excluding it would corrupt those metrics. Any other envelope field that
+// is not allowlisted is rejected at construction time rather than silently
+// ignored.
+var excludeableEnvelopeFields = map[string]struct{}{
+	"ClusterName": {},
+	"NodeLabels":  {},
+	"NodeName":    {},
+}
+
+// splitFieldFilterPaths separates paths that target envelope fields from paths
+// that target the event oneof. Envelope paths are returned normalized and are
+// never passed to the event field mask.
+//
+// Envelope fields are shared by all listeners and are populated outside the
+// event oneof, so INCLUDE filters cannot select them per-listener: accepting
+// such a path would either empty the event subtree or silently keep the whole
+// event. They are rejected with an explicit error instead. EXCLUDE filters
+// may trim allowlisted envelope fields (see excludeableEnvelopeFields).
+func splitFieldFilterPaths(fields []string, action tetragon.FieldFilterAction) (eventPaths, envelopePaths []string, err error) {
+	for _, path := range fields {
+		segments := strings.Split(path, ".")
+		name := fixupSnakeCaseString(segments[0], true)
+		if _, isEnvelope := envelopeFieldNames[name]; !isEnvelope {
+			eventPaths = append(eventPaths, path)
+			continue
+		}
+
+		if action == tetragon.FieldFilterAction_INCLUDE {
+			return nil, nil, fmt.Errorf("envelope field %q cannot be used in an INCLUDE filter", segments[0])
+		}
+
+		if len(segments) > 1 {
+			return nil, nil, fmt.Errorf("field filter path %q targets a sub-field of envelope field %q: only whole envelope fields can be filtered", path, segments[0])
+		}
+		if _, ok := excludeableEnvelopeFields[name]; !ok {
+			return nil, nil, fmt.Errorf("envelope field %q cannot be excluded: only node_name, cluster_name and node_labels can be excluded", segments[0])
+		}
+		envelopePaths = append(envelopePaths, name)
+	}
+	return eventPaths, envelopePaths, nil
+}
+
 // FieldFilter is a helper for filtering fields in events
 type FieldFilter struct {
 	eventSet       []tetragon.EventType
 	fields         fieldmask_utils.FieldFilter
 	invertEventSet bool
+	// envelopeExcludes holds normalized envelope field names that an EXCLUDE
+	// filter removes from every event.
+	envelopeExcludes map[string]struct{}
 }
 
 // NewFieldFilter constructs a new FieldFilter from a set of fields.
 func NewFieldFilter(eventSet []tetragon.EventType, fields []string, action tetragon.FieldFilterAction, invertEventSet bool) (*FieldFilter, error) {
-	var err error
+	eventFields, envelopeFields, err := splitFieldFilterPaths(fields, action)
+	if err != nil {
+		return nil, err
+	}
+
 	var filter fieldmask_utils.FieldFilter
 	switch action {
 	case tetragon.FieldFilterAction_INCLUDE:
-		filter, err = fieldmask_utils.MaskFromPaths(fields, func(s string) string {
+		filter, err = fieldmask_utils.MaskFromPaths(eventFields, func(s string) string {
 			return fixupSnakeCaseString(s, true)
 		})
 	case tetragon.FieldFilterAction_EXCLUDE:
-		filter, err = fieldmask_utils.MaskInverseFromPaths(fields, func(s string) string {
+		filter, err = fieldmask_utils.MaskInverseFromPaths(eventFields, func(s string) string {
 			return fixupSnakeCaseString(s, true)
 		})
 	default:
@@ -123,10 +210,20 @@ func NewFieldFilter(eventSet []tetragon.EventType, fields []string, action tetra
 	if err != nil {
 		return nil, err
 	}
+
+	var envelopeExcludes map[string]struct{}
+	if action == tetragon.FieldFilterAction_EXCLUDE {
+		envelopeExcludes = make(map[string]struct{}, len(envelopeFields))
+		for _, name := range envelopeFields {
+			envelopeExcludes[name] = struct{}{}
+		}
+	}
+
 	return &FieldFilter{
-		eventSet:       eventSet,
-		fields:         filter,
-		invertEventSet: invertEventSet,
+		eventSet:         eventSet,
+		fields:           filter,
+		invertEventSet:   invertEventSet,
+		envelopeExcludes: envelopeExcludes,
 	}, nil
 }
 
@@ -191,7 +288,7 @@ func (f *FieldFilter) Filter(event *tetragon.GetEventsResponse) (*tetragon.GetEv
 
 		rft := event.ProtoReflect()
 		rft.Range(func(eventDesc protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
-			if eventDesc.ContainingOneof() == nil || !rft.Has(eventDesc) {
+			if !isEventField(eventDesc) || !rft.Has(eventDesc) {
 				return true
 			}
 
@@ -220,7 +317,7 @@ func (f *FieldFilter) Filter(event *tetragon.GetEventsResponse) (*tetragon.GetEv
 			return true
 		}
 
-		if fd.ContainingOneof() != nil && fd.ContainingOneof().Name() == "event" {
+		if isEventField(fd) {
 			event := src.Get(fd).Message().Interface()
 			dstEvent := dst.Mutable(fd).Message().Interface()
 			err := fieldmask_utils.StructToStruct(f.fields, event, dstEvent)
@@ -230,7 +327,11 @@ func (f *FieldFilter) Filter(event *tetragon.GetEventsResponse) (*tetragon.GetEv
 			return true
 		}
 
-		// Preserve all information that is not in the Event field
+		// Preserve all information that is not in the Event field, unless an
+		// EXCLUDE filter has explicitly trimmed this envelope field.
+		if _, excluded := f.envelopeExcludes[fixupSnakeCaseString(string(fd.Name()), true)]; excluded {
+			return true
+		}
 		dst.Set(fd, v)
 
 		return true
