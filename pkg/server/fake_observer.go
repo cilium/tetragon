@@ -6,12 +6,29 @@ package server
 
 import (
 	"context"
+	"errors"
 
 	"github.com/cilium/tetragon/api/v1/tetragon"
 	"github.com/cilium/tetragon/pkg/tracingpolicy"
 )
 
 type FakeObserver struct{}
+
+func (f *FakeObserver) ListSensorStatuses(context.Context) ([]*tetragon.SensorStatus, error) {
+	return nil, nil
+}
+
+func (f *FakeObserver) EnableSensor(context.Context, string) error {
+	return nil
+}
+
+func (f *FakeObserver) DisableSensor(context.Context, string) error {
+	return nil
+}
+
+func (f *FakeObserver) AddUpatch(context.Context, string, []byte) error {
+	return errors.ErrUnsupported
+}
 
 func (f *FakeObserver) AddTracingPolicy(ctx context.Context, tp tracingpolicy.TracingPolicy) error {
 	return nil

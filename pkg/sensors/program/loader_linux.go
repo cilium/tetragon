@@ -933,13 +933,33 @@ func fullVerifierError(spec *ebpf.CollectionSpec, opts ebpf.CollectionOptions) *
 	return ve
 }
 
+// LoadProgramSpec loads and attaches a program from a parsed BPF object.
+// The loader rewrites a copy of spec.
+func LoadProgramSpec(bpfDir string, load *Program, spec *ebpf.CollectionSpec, opts *LoadOpts, verbose int) error {
+	if spec == nil {
+		return errors.New("collection spec is required")
+	}
+	return loadProgramWithSpec(bpfDir, load, spec, opts, verbose)
+}
+
 func doLoadProgram(
 	bpfDir string,
 	load *Program,
+	spec *ebpf.CollectionSpec,
 	loadOpts *LoadOpts,
 	verbose int,
 	keepCollection bool,
 ) (*LoadedCollection, error) {
+	if spec == nil {
+		var err error
+		spec, err = ebpf.LoadCollectionSpec(load.Name)
+		if err != nil {
+			return nil, fmt.Errorf("loading collection spec failed: %w", err)
+		}
+	} else {
+		spec = spec.Copy()
+	}
+
 	var btfSpec *btf.Spec
 	if btfFilePath := cachedbtf.GetCachedBTFFile(); btfFilePath != "/sys/kernel/btf/vmlinux" {
 		// Non-standard path to BTF, open it and provide it as 'KernelTypes'.
@@ -948,11 +968,6 @@ func doLoadProgram(
 		if err != nil {
 			return nil, fmt.Errorf("opening BTF file '%s' failed: %w", btfFilePath, err)
 		}
-	}
-
-	spec, err := ebpf.LoadCollectionSpec(load.Name)
-	if err != nil {
-		return nil, fmt.Errorf("loading collection spec failed: %w", err)
 	}
 
 	if err := handleKsyms(spec); err != nil {

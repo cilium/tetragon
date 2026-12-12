@@ -154,7 +154,7 @@ func (s *Sensor) Load(bpfDir string) (err error) {
 			continue
 		}
 
-		if err = observerLoadInstance(bpfDir, p, s.Maps); err != nil {
+		if err = s.observerLoadInstance(bpfDir, p); err != nil {
 			return err
 		}
 		p.LoadState.RefInc()
@@ -264,6 +264,9 @@ func (s *Sensor) findProgram(p *program.Program) error {
 
 // FindPrograms finds all the BPF programs in the sensor on the filesytem.
 func (s *Sensor) FindPrograms() error {
+	if s.collectionSpec != nil {
+		return nil
+	}
 	for _, p := range s.Progs {
 		if err := s.findProgram(p); err != nil {
 			return err

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cilium/ebpf"
+
 	"github.com/cilium/tetragon/api/v1/tetragon"
 	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/logger"
@@ -51,7 +53,9 @@ type Sensor struct {
 	Domain string
 	// When loaded this contains bpffs root directory
 	BpfDir string
-	// Progs are all the BPF programs that exist on the filesystem.
+	// collectionSpec is the optional in-memory object shared by the sensor.
+	collectionSpec *ebpf.CollectionSpec
+	// Progs describes the BPF programs to load.
 	Progs []*program.Program
 	// Maps are all the BPF Maps that the progs use.
 	Maps []*program.Map
@@ -252,6 +256,7 @@ func RegisterProbeType(probeType string, s probeLoader) {
 
 // LoadProbeArgs are the args to the LoadProbe function.
 type LoadProbeArgs struct {
+	CollectionSpec   *ebpf.CollectionSpec
 	BPFDir           string
 	Load             *program.Program
 	Maps             []*program.Map

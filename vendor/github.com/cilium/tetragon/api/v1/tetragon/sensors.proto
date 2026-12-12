@@ -169,6 +169,12 @@ message AddTracingPolicyRequest {
 }
 message AddTracingPolicyResponse {}
 
+message AddUpatchRequest {
+  string name = 1;
+  bytes elf = 2;
+}
+message AddUpatchResponse {}
+
 message DeleteTracingPolicyRequest {
   string name = 1;
   string namespace = 2;
@@ -334,6 +340,7 @@ message SetDebugResponse {
 service FineGuidanceSensors {
   rpc GetEvents(GetEventsRequest) returns (stream GetEventsResponse) {}
   rpc GetHealth(GetHealthStatusRequest) returns (GetHealthStatusResponse) {}
+  rpc AddUpatch(AddUpatchRequest) returns (AddUpatchResponse) {}
 
   rpc AddTracingPolicy(AddTracingPolicyRequest) returns (AddTracingPolicyResponse) {}
   rpc DeleteTracingPolicy(DeleteTracingPolicyRequest) returns (DeleteTracingPolicyResponse) {}

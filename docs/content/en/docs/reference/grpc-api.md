@@ -1173,6 +1173,19 @@ Determines the behavior of a field filter
 
 ### AddTracingPolicyResponse
 
+<a name="tetragon-AddUpatchRequest"></a>
+
+### AddUpatchRequest
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  |  |
+| elf | [bytes](#bytes) |  |  |
+
+<a name="tetragon-AddUpatchResponse"></a>
+
+### AddUpatchResponse
+
 <a name="tetragon-ConfigureTracingPolicyRequest"></a>
 
 ### ConfigureTracingPolicyRequest
@@ -1589,6 +1602,7 @@ For now, we only want to support debug-related config flags to be configurable.
 | ----------- | ------------ | ------------- | ------------|
 | GetEvents | [GetEventsRequest](#tetragon-GetEventsRequest) | [GetEventsResponse](#tetragon-GetEventsResponse) stream |  |
 | GetHealth | [GetHealthStatusRequest](#tetragon-GetHealthStatusRequest) | [GetHealthStatusResponse](#tetragon-GetHealthStatusResponse) |  |
+| AddUpatch | [AddUpatchRequest](#tetragon-AddUpatchRequest) | [AddUpatchResponse](#tetragon-AddUpatchResponse) |  |
 | AddTracingPolicy | [AddTracingPolicyRequest](#tetragon-AddTracingPolicyRequest) | [AddTracingPolicyResponse](#tetragon-AddTracingPolicyResponse) |  |
 | DeleteTracingPolicy | [DeleteTracingPolicyRequest](#tetragon-DeleteTracingPolicyRequest) | [DeleteTracingPolicyResponse](#tetragon-DeleteTracingPolicyResponse) |  |
 | ListTracingPolicies | [ListTracingPoliciesRequest](#tetragon-ListTracingPoliciesRequest) | [ListTracingPoliciesResponse](#tetragon-ListTracingPoliciesResponse) |  |

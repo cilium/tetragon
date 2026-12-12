@@ -7,6 +7,8 @@ package debug
 
 import (
 	"github.com/spf13/cobra"
+
+	"github.com/cilium/tetragon/cmd/tetra/upatch"
 )
 
 func New() *cobra.Command {
@@ -19,5 +21,6 @@ func New() *cobra.Command {
 	cmd.AddCommand(NewDumpCommand())
 	cmd.AddCommand(NewProgsCmd())
 	cmd.AddCommand(NewEnableStatsCmd())
+	cmd.AddCommand(upatch.New())
 	return &cmd
 }
