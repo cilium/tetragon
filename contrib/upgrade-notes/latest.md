@@ -18,7 +18,10 @@ Depending on your setup, changes listed here might require a manual intervention
 
 ### Helm Values
 
-* TBD
+* The default `startupProbe` of the tetragon container now allows 60 failures,
+  10 seconds apart, so the agent has 10 minutes to start. If you set
+  `tetragon.startupProbe`, it replaces the whole probe: check that
+  `failureThreshold` times `periodSeconds` covers your slowest startup.
 
 ### TracingPolicy (k8s CRD)
 
