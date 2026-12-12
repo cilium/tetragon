@@ -111,6 +111,15 @@ This command will setup tetragon, kind cluster and install tetragon in it. Ensur
 make kind-setup
 ```
 
+The cluster runs the default Kubernetes version of your kind release. To test
+another version, pass a [kind node image](https://github.com/kubernetes-sigs/kind/releases)
+that matches your kind release, for example the oldest version that upstream
+Kubernetes maintains:
+
+```shell
+make kind-setup KIND_IMAGE=kindest/node:v1.35.8
+```
+
 Verify that Tetragon is installed by running:
 ```shell
 kubectl get pods -n tetragon

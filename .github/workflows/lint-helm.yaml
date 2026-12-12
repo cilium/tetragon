@@ -20,7 +20,8 @@ permissions:
   pull-requests: write
 
 env:
-  MIN_K8S_VERSION: "1.30.0"
+  # This is updated by renovate
+  MIN_K8S_VERSION: "1.35.0"
   # renovate: datasource=python-version
   PYTHON_VERSION: "3.12"
 

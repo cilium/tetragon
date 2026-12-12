@@ -526,8 +526,44 @@
         "docker.io/mikefarah/yq",
       ],
       "schedule": ["* * 1 */3 *"],
-    }
+    },
+    {
+      "groupName": "minimum Kubernetes version",
+      "matchDepNames": [
+        "minimum Kubernetes node image",
+        "minimum Kubernetes version",
+      ],
+      "automerge": false,
+    },
   ],
+  "customDatasources": {
+    "kind-k8s-min-supported-image": {
+      "defaultRegistryUrlTemplate": "https://hub.docker.com/v2/repositories/kindest/node/tags?page_size=100&ordering=last_updated",
+      "transformTemplates": [
+        '( \
+          $ga := results[$contains(name, /^v1\\.\\d+\\.\\d+$/)]; \
+          $minor := function($n) { $number($split($n, ".")[1]) }; \
+          $patch := function($n) { $number($split($n, ".")[2]) }; \
+          $minSupported := $max($ga.$minor(name)) - 2; \
+          {"releases": $minSupported in $ga.$minor(name) ? [$distinct($ga[$minor(name) <= $minSupported].$minor(name)).( \
+            $m := $; \
+            $low := $min($ga[$minor(name) = $m].$patch(name)); \
+            $ga[$minor(name) = $m and $patch(name) = $low].{"version": name, "digest": digest} \
+          )] : []} \
+        )',
+      ],
+    },
+    "k8s-min-supported-version": {
+      "defaultRegistryUrlTemplate": "https://endoflife.date/api/kubernetes.json",
+      "transformTemplates": [
+        '( \
+          $minors := $[$contains(cycle, /^1\\.\\d+$/)].$number($split(cycle, ".")[1]); \
+          $minSupported := $max($minors) - 2; \
+          {"releases": $minSupported in $minors ? [{"version": "1." & $string($minSupported) & ".0"}] : []} \
+        )',
+      ],
+    },
+  },
   // Those regexes manage version strings in variousfiles, similar to the
   // examples shown here: https://docs.renovatebot.com/modules/manager/regex/#advanced-capture
   "customManagers": [
@@ -620,6 +656,26 @@
         "# renovate: datasource=(?<datasource>.*?) depName=(?<depName>.*?)\\s*\\nversion:\\s*(?<currentValue>.*)",
         "# renovate: datasource=(?<datasource>.*?) depName=(?<depName>.*?)\\s*\\nappVersion:\\s*(?<currentValue>.*)"
       ]
+    },
+    {
+      // MIN_K8S_NODE_IMAGE
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/integration-test\\.yaml$/"],
+      "matchStrings": [
+        "MIN_K8S_NODE_IMAGE: kindest/node:(?<currentValue>v[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)"
+      ],
+      "datasourceTemplate": "custom.kind-k8s-min-supported-image",
+      "depNameTemplate": "minimum Kubernetes node image",
+    },
+    {
+      // MIN_K8S_VERSION
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/lint-helm\\.yaml$/"],
+      "matchStrings": [
+        "MIN_K8S_VERSION: \"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "custom.k8s-min-supported-version",
+      "depNameTemplate": "minimum Kubernetes version",
     },
   ]
 }
