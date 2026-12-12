@@ -11,7 +11,7 @@ HELM_IMAGE = docker.io/alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a8285
 # renovate: datasource=docker
 KUBECONFORM_IMAGE = ghcr.io/yannh/kubeconform:v0.8.0-alpine@sha256:6b90a5f23d846140ce0194fe050b1995e546eba938f3a6bf10c039dd5e24588f
 # renovate: datasource=docker
-HELMDOCS_IMAGE = docker.io/jnorwood/helm-docs:v1.14.2@sha256:7e562b49ab6b1dbc50c3da8f2dd6ffa8a5c6bba327b1c6335cc15ce29267979c
+HELMDOCS_IMAGE = docker.io/jnorwood/helm-docs:v1.15.1@sha256:7461e4371ac7fe04f1d7057d65f4c3b60c15e3c3485c246a793e82a4ae58d60a
 # renovate: datasource=docker
 PYTHON_IMAGE = docker.io/python:3.15-slim-bookworm
 
