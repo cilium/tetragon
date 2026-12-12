@@ -80,6 +80,11 @@ Example entry:
       U: Visibility into linux system calls, use of kernel modules, process events, file access behavior, and network behavior
       L: https://www.reddit.com/r/RedditEng/comments/1hv3sc7/tetragon_configuration_gotchas/
 
+    * N: Simafri
+      D: Simafri, a VPS and managed VPS hosting provider, runs Tetragon in production on the k3s cluster of its external uptime monitoring, to record process executions in the pods and every read of the credentials kept on the node
+      U: Process monitoring, File access monitoring, JSON export
+      L: https://www.simafri.com/en/
+
     * N: SINAD
       D: SINAD uses Cilium and integrates Tetragon into their application EzyKube
       U: Runtime security
