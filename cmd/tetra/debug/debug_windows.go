@@ -5,14 +5,15 @@ package debug
 
 import (
 	"github.com/spf13/cobra"
+
+	"github.com/cilium/tetragon/cmd/tetra/glob"
 )
 
 func New() *cobra.Command {
 	cmd := cobra.Command{
-		Use:    "debug",
-		Short:  "Tools to debug tetragon",
-		Hidden: true,
+		Use:   "debug",
+		Short: "Tools to debug tetragon",
 	}
-	//ToDo: Enable this for Windows
+	cmd.AddCommand(glob.New())
 	return &cmd
 }
