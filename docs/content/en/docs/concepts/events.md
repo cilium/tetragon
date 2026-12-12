@@ -221,23 +221,26 @@ only `exec_id` and `parent_exec_id` in all event types except for
 In addition to the type-specific event fields, every event carries a set of
 envelope fields: `node_name`, `cluster_name`, and `node_labels`. These are
 useful for correlating events with their node, but can be large (for example,
-`node_labels`) or unnecessary for a given consumer. An `"EXCLUDE"` filter can
-trim them to reduce the size of individual events:
+`node_labels`) or unnecessary for a given consumer. Envelope fields are
+selected through a separate `envelope_fields` mask, which is resolved against
+the envelope rather than the event body. An `"EXCLUDE"` filter can trim them to
+reduce the size of individual events:
 
 ```json
-{"fields":"node_labels,node_name", "action": "EXCLUDE"}
+{"envelope_fields":"node_labels,node_name", "action": "EXCLUDE"}
 ```
 
-The event timestamp (`time`) is deliberately not excludeable, because
-exporters derive timestamp metrics from it. An `"EXCLUDE"` filter that
-references `time`, or any other field outside the event that is not
-`node_name`, `cluster_name` or `node_labels`, is rejected when the filter is
-parsed. Sub-paths of envelope fields (for example `node_labels.zone`) are
-rejected as well; only whole envelope fields can be trimmed.
+An `"INCLUDE"` action on `envelope_fields` keeps only the listed envelope
+fields. The `fields` mask is always relative to the event body, so an event
+field that happens to share a name with an envelope field remains addressable
+through `fields` (for example, the `time` field of `PROCESS_EXIT`).
 
-`"INCLUDE"` filters only apply to the fields inside the event. Envelope fields
-are populated outside the event oneof and are shared by all listeners, so an
-`"INCLUDE"` filter that references one is rejected when the filter is parsed.
+The event timestamp (`time`) is deliberately not filterable, because exporters
+derive timestamp metrics from it. A filter that references `time`, or any
+envelope field other than `node_name`, `cluster_name` or `node_labels`, is
+rejected when the filter is parsed. Sub-paths of envelope fields (for example
+`node_labels.zone`) are rejected as well; only whole envelope fields can be
+selected.
 
 #### Redacting Sensitive Information
 

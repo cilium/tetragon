@@ -137,9 +137,13 @@ tetragon:
   #   {"fields": "parent", "action": "EXCLUDE"}
   #   {"event_set": ["PROCESS_KPROBE"], "fields": "process", "action": "INCLUDE"}
   #
-  # An EXCLUDE filter may also trim the envelope fields node_name, cluster_name and
-  # node_labels to reduce per-event size. Envelope fields cannot be used in INCLUDE
-  # filters, and time is never excludeable.
+  # Envelope fields (node_name, cluster_name, node_labels) are selected through a
+  # separate envelope_fields mask, for example:
+  #
+  #   {"envelope_fields": "node_labels,node_name", "action": "EXCLUDE"}
+  #
+  # Paths in "fields" are always relative to the event body; an INCLUDE action on
+  # envelope_fields keeps only the listed envelope fields. time is never filterable.
   #
   fieldFilters: ""
   # -- Filters to redact secrets from the args fields in Tetragon events. To perform
