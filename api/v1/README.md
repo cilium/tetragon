@@ -1652,9 +1652,10 @@ Capability set to filter over. NOTE: you may specify only ONE set here.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | event_set | [EventType](#tetragon-EventType) | repeated | Event types to filter or undefined to filter over all event types. |
-| fields | [google.protobuf.FieldMask](#google-protobuf-FieldMask) |  | Fields to include or exclude. |
+| fields | [google.protobuf.FieldMask](#google-protobuf-FieldMask) |  | Fields to include or exclude. Paths are relative to the event body. |
 | action | [FieldFilterAction](#tetragon-FieldFilterAction) |  | Whether to include or exclude fields. |
 | invert_event_set | [google.protobuf.BoolValue](#google-protobuf-BoolValue) |  | Whether or not the event set filter should be inverted. |
+| envelope_fields | [google.protobuf.FieldMask](#google-protobuf-FieldMask) |  | Envelope fields to include or exclude. Paths are relative to the GetEventsResponse envelope rather than the event body, so an event field that happens to share a name with an envelope field remains addressable through `fields`. Only whole, allowlisted envelope fields can be selected (node_name, cluster_name and node_labels); time and sub-field paths are rejected. When action is INCLUDE and this mask is set, only the listed envelope fields are kept; an empty mask keeps all envelope fields. |
 
 
 

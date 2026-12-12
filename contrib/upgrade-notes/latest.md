@@ -52,6 +52,11 @@ Depending on your setup, changes listed here might require a manual intervention
 
 ### Events (protobuf API)
 
+* `FieldFilter` gained an optional `envelope_fields` mask. It selects the
+  envelope fields (`node_name`, `cluster_name`, `node_labels`) independently
+  from `fields`, which remains relative to the event body. Existing filters are
+  unaffected.
+
 * The `AggregationOptions` and `AggregationInfo` messages were removed, along
   with the `GetEventsRequest.aggregation_options` and
   `GetEventsResponse.aggregation_info` fields. The field numbers and names are
