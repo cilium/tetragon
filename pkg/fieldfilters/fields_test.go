@@ -393,11 +393,8 @@ func TestEnvelopeFieldErrors(t *testing.T) {
 	}
 }
 
-func TestEventFieldNamedLikeEnvelope(t *testing.T) {
-	// ProcessExit has its own top-level time field. fields is relative to the
-	// event body, so time must keep addressing the event field rather than the
-	// envelope timestamp.
-	ev := &tetragon.GetEventsResponse{
+func processExitTestEvent() *tetragon.GetEventsResponse {
+	return &tetragon.GetEventsResponse{
 		Time: &timestamppb.Timestamp{Seconds: 1},
 		Event: &tetragon.GetEventsResponse_ProcessExit{
 			ProcessExit: &tetragon.ProcessExit{
@@ -406,6 +403,13 @@ func TestEventFieldNamedLikeEnvelope(t *testing.T) {
 			},
 		},
 	}
+}
+
+func TestEventFieldNamedLikeEnvelope(t *testing.T) {
+	// ProcessExit has its own top-level time field. fields is relative to the
+	// event body, so time must keep addressing the event field rather than the
+	// envelope timestamp.
+	ev := processExitTestEvent()
 
 	exclude, err := NewExcludeFieldFilter(nil, []string{"time"}, false)
 	require.NoError(t, err)
@@ -421,6 +425,49 @@ func TestEventFieldNamedLikeEnvelope(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uint32(1337), got.GetProcessExit().Process.Pid.Value)
 	assert.NotNil(t, got.GetProcessExit().Time)
+}
+
+func TestEnvelopeFieldsReportedJSONForms(t *testing.T) {
+	// These are the two filter forms reported on the PR: ProcessExit.time must
+	// remain addressable through fields now that envelope paths live in a
+	// separate mask.
+	tests := []struct {
+		name  string
+		json  string
+		check func(t *testing.T, ev *tetragon.GetEventsResponse)
+	}{
+		{
+			name: "exclude event time",
+			json: `{"event_set":["PROCESS_EXIT"],"fields":"time","action":"EXCLUDE"}`,
+			check: func(t *testing.T, ev *tetragon.GetEventsResponse) {
+				assert.Nil(t, ev.GetProcessExit().Time)
+				assert.NotNil(t, ev.Time, "envelope time must be preserved")
+			},
+		},
+		{
+			name: "include event pid and time",
+			json: `{"event_set":["PROCESS_EXIT"],"fields":"process.pid,time","action":"INCLUDE"}`,
+			check: func(t *testing.T, ev *tetragon.GetEventsResponse) {
+				assert.Equal(t, uint32(1337), ev.GetProcessExit().Process.Pid.Value)
+				assert.NotNil(t, ev.GetProcessExit().Time)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			filters, err := ParseFieldFilterList(tt.json)
+			require.NoError(t, err)
+			require.Len(t, filters, 1)
+
+			ff, err := FieldFilterFromProto(filters[0])
+			require.NoError(t, err)
+
+			ev, err := ff.Filter(processExitTestEvent())
+			require.NoError(t, err)
+			tt.check(t, ev)
+		})
+	}
 }
 
 func TestFieldFilterInvertedEventSet(t *testing.T) {
