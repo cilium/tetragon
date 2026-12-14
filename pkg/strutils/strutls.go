@@ -5,6 +5,7 @@ package strutils
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -59,28 +60,32 @@ func ParseSize(str string) (int, error) {
 		return 0, nil
 	}
 
-	suffix := str[len(str)-1:]
-
-	if !strings.Contains("KMG", suffix) {
-		return strconv.Atoi(str)
-	}
-
-	val, err := strconv.Atoi(str[0 : len(str)-1])
-	if err != nil {
-		return 0, err
-	}
-
-	switch suffix {
+	unit := 1
+	switch str[len(str)-1:] {
 	case "K":
-		return val * 1024, nil
+		unit = 1 << 10
 	case "M":
-		return val * 1024 * 1024, nil
+		unit = 1 << 20
 	case "G":
-		return val * 1024 * 1024 * 1024, nil
+		unit = 1 << 30
 	}
 
-	// never reached
-	return 0, nil
+	if unit != 1 {
+		// remove suffix
+		str = str[0 : len(str)-1]
+	}
+	val, err := strconv.Atoi(str)
+	if err != nil {
+		return 0, fmt.Errorf("parsing int: %w", err)
+	}
+	if val < 0 {
+		return 0, fmt.Errorf("negative size: %d", val)
+	}
+	if val > math.MaxInt/unit {
+		return 0, fmt.Errorf("size overflows int: %d x %d", val, unit)
+	}
+
+	return val * unit, nil
 }
 
 func SizeWithSuffix(size int) string {
