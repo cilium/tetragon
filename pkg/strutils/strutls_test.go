@@ -24,6 +24,14 @@ func TestParseSize(t *testing.T) {
 		parseSize{"10k", true, 0},
 		parseSize{"abc", true, 0},
 		parseSize{"abcM", true, 0},
+		// A size is a count of bytes and cannot be negative: a negative value
+		// reaches make(chan, size) and panics at startup (--rb-queue-size).
+		parseSize{"-1", true, 0},
+		parseSize{"-1K", true, 0},
+		parseSize{"-1M", true, 0},
+		parseSize{"-1G", true, 0},
+		// The suffix multiplication must not wrap around.
+		parseSize{"8589934592G", true, 0},
 	}
 
 	for idx := range tests {
