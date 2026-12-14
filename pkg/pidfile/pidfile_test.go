@@ -40,3 +40,31 @@ func TestIsPidRunning(t *testing.T) {
 	isPidRunning := isPidAlive((strPid))
 	require.True(t, isPidRunning)
 }
+
+// An empty or truncated pid file, or one holding a procfs entry name such as
+// "self", used to pass the existence check and then fail to parse, so Create()
+// returned a parse error instead of replacing the stale file.
+func TestCreatePidFileReplacesUnparseableFile(t *testing.T) {
+	err := os.MkdirAll(defaults.DefaultRunDir, os.ModeDir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = Delete() })
+
+	for name, content := range map[string]string{
+		"empty":         "",
+		"procfs alias":  "self",
+		"procfs parent": "..",
+		"not a pid":     "not-a-pid",
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(defaults.DefaultPidFile, []byte(content), 0o644))
+
+			pid, err := Create()
+			require.NoError(t, err)
+			require.NotZero(t, pid)
+
+			read, err := readPidFile()
+			require.NoError(t, err)
+			require.Equal(t, pid, read)
+		})
+	}
+}
