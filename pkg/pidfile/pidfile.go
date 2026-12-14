@@ -32,11 +32,17 @@ func readPidFile() (uint64, error) {
 	}
 
 	pid := string(bytes.TrimSpace(data))
+
+	// A file that does not hold a pid is as stale as the pid of a dead process.
+	parsed, err := strconv.ParseUint(pid, 10, 32)
+	if err != nil {
+		return 0, ErrPidIsNotAlive
+	}
 	if !isPidAlive(pid) {
 		return 0, ErrPidIsNotAlive
 	}
 
-	return strconv.ParseUint(pid, 10, 32)
+	return parsed, nil
 }
 
 // Create() Creates a Pid file
