@@ -41,7 +41,7 @@ jobs:
 
     - name: Install dependencies x86
       run: |
-        sudo apt-get -y install libc6-dev-i386
+        sudo apt-get -y install libc6-dev-i386 gcc-multilib
       if: ${{ !endsWith(matrix.os, 'arm64') }}
 
     - name: Install dependencies ARM
@@ -216,7 +216,7 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get update
-        sudo apt-get -y install libelf-dev netcat-traditional libcap-dev gcc libc6-dev-i386 pahole llvm
+        sudo apt-get -y install libelf-dev netcat-traditional libcap-dev gcc libc6-dev-i386 gcc-multilib pahole llvm
 
         sudo sed -i '/secure_path/d' /etc/sudoers
         sudo sed -i '/env_reset/d' /etc/sudoers
