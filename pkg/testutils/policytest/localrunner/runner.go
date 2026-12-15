@@ -26,7 +26,6 @@ import (
 	"github.com/cilium/tetragon/pkg/bugtool"
 	"github.com/cilium/tetragon/pkg/testutils/policytest"
 	"github.com/cilium/tetragon/pkg/tetragoninfo"
-	"github.com/cilium/tetragon/pkg/tracingpolicy"
 )
 
 // Runner runs the tests in process against a local agent.
@@ -192,41 +191,44 @@ func (r *Runner) AddPolicy(l *slog.Logger, test *policytest.T) (*PolicyHandler, 
 		return nil, nil
 	}
 
-	tp, err := tracingpolicy.FromYAML(string(pol))
+	kindName, kind, err := policyKindOf(pol)
 	if err != nil {
 		err = fmt.Errorf("failed to parse policy for test %q: %w", test.Name, err)
 		return nil, err
 	}
-	tpName := tp.TpName()
 
-	if len(r.conf.PodSelector) > 0 {
-		pol, err = injectPodSelector(tp, r.conf.PodSelector)
-		if err != nil {
-			err = fmt.Errorf("failed to inject podSelector for test %q: %w", test.Name, err)
-			return nil, err
-		}
+	// check before loading: the policy enforces until it is unloaded
+	if r.conf.TestConf.MonitorMode && kind.SetMonitorMode == nil {
+		err = fmt.Errorf("%w: %s", errNoMonitorMode, kindName)
+		return nil, err
+	}
+
+	name, pol, err := kind.Prepare(pol, r.conf.PodSelector)
+	if err != nil {
+		err = fmt.Errorf("failed to prepare policy for test %q: %w", test.Name, err)
+		return nil, err
 	}
 
 	if r.conf.DumpPolicyPath != "" {
-		if err := dumpPolicy(r.conf.DumpPolicyPath, tpName, pol); err != nil {
+		if err := dumpPolicy(r.conf.DumpPolicyPath, name, pol); err != nil {
 			l.Warn("failed to dump policy", "err", err)
 		}
 	}
 
-	_, err = r.cli.Client.AddTracingPolicy(r.cli.Ctx, &tetragon.AddTracingPolicyRequest{
-		Yaml: string(pol),
-	})
+	err = kind.Load(r.cli.Ctx, r.cli.Conn, pol)
 	ph := &PolicyHandler{
-		tpName:      tpName,
-		tpNamespace: "", // TODO: change this when we add support for namespaced policies
-		cleanup:     cleanup,
+		kind:    kind,
+		name:    name,
+		cleanup: cleanup,
 	}
 	if err != nil {
 		err = fmt.Errorf("failed to load policy for test %q: %w", test.Name, err)
-		// the agent keeps a policy that failed to load
-		return nil, errors.Join(err, ph.Cleanup(l, r.conf, r.cli))
+		if kind.UnloadFailed {
+			err = errors.Join(err, ph.Cleanup(l, r.conf, r.cli))
+		}
+		return nil, err
 	}
-	l.Debug("policy loaded", "name", tpName)
+	l.Debug("policy loaded", "name", name)
 
 	return ph, nil
 }
@@ -259,12 +261,15 @@ func (r *Runner) RunTest(l *slog.Logger, test *policytest.T, testConf *policytes
 	}()
 
 	polHandler, err := r.AddPolicy(l, test)
+	if errors.Is(err, errNoMonitorMode) {
+		return &policytest.Result{Skipped: err.Error(), TotalTime: time.Since(t0)}
+	}
 	if err != nil {
 		return &policytest.Result{Err: policytest.JSONError{Err: err}, TotalTime: time.Since(t0)}
 	}
 
 	if testConf.MonitorMode {
-		err := polHandler.Configure(l, r.cli, nil, new(tetragon.TracingPolicyMode_TP_MODE_MONITOR))
+		err := polHandler.SetMonitorMode(l, r.cli)
 		if err != nil {
 			err = errors.Join(err, polHandler.Cleanup(l, r.conf, r.cli))
 			return &policytest.Result{Err: policytest.JSONError{Err: err}, TotalTime: time.Since(t0)}
@@ -345,12 +350,16 @@ func (r *Runner) RunTests(l *slog.Logger, runs []TestRun) []*policytest.Result {
 		var err error
 		handlers[i], err = r.AddPolicy(l, run.Test)
 		if err == nil && run.Conf.MonitorMode {
-			err = handlers[i].Configure(l, r.cli, nil, new(tetragon.TracingPolicyMode_TP_MODE_MONITOR))
+			err = handlers[i].SetMonitorMode(l, r.cli)
 			if err != nil {
 				err = errors.Join(err, handlers[i].Cleanup(l, r.conf, r.cli))
 			}
 		}
 		results[i].TotalTime += time.Since(t0)
+		if errors.Is(err, errNoMonitorMode) {
+			results[i].Skipped = err.Error()
+			continue
+		}
 		if err != nil {
 			results[i].Err = policytest.JSONError{Err: err}
 			continue
@@ -583,9 +592,9 @@ func runFwd(
 }
 
 type PolicyHandler struct {
-	tpName      string
-	tpNamespace string
-	cleanup     policytest.PolicyCleanupFn
+	kind    *PolicyKind
+	name    string
+	cleanup policytest.PolicyCleanupFn
 }
 
 // Cleanup unloads the policy. It is a no-op if ph is nil (i.e., the test has no policy).
@@ -599,12 +608,9 @@ func (ph *PolicyHandler) Cleanup(l *slog.Logger, conf *policytest.Conf, client *
 		defer ph.cleanup()
 	}
 
-	_, err := client.Client.DeleteTracingPolicy(client.Ctx, &tetragon.DeleteTracingPolicyRequest{
-		Name:      ph.tpName,
-		Namespace: ph.tpNamespace,
-	})
+	err := ph.kind.Unload(client.Ctx, client.Conn, ph.name)
 	if err == nil {
-		l.Debug("policy unloaded", "name", ph.tpName)
+		l.Debug("policy unloaded", "name", ph.name)
 		return nil
 	}
 	if code := grpcStatus.Code(err); code != grpcCodes.DeadlineExceeded && code != grpcCodes.Canceled {
@@ -618,41 +624,25 @@ func (ph *PolicyHandler) Cleanup(l *slog.Logger, conf *policytest.Conf, client *
 	}
 	defer client.Close()
 
-	_, err = client.Client.DeleteTracingPolicy(client.Ctx, &tetragon.DeleteTracingPolicyRequest{
-		Name:      ph.tpName,
-		Namespace: ph.tpNamespace,
-	})
+	err = ph.kind.Unload(client.Ctx, client.Conn, ph.name)
 	if err != nil {
 		return fmt.Errorf("failed to unload policy (after reconnecting): %w", err)
 	}
-	l.Debug("policy unloaded (after reconnecting)", "name", ph.tpName)
+	l.Debug("policy unloaded (after reconnecting)", "name", ph.name)
 	return nil
 }
 
-// Configure configures the policy. It is a no-op if ph is nil (i.e., the test has no policy).
-func (ph *PolicyHandler) Configure(
-	l *slog.Logger, client *cli.ClientWithContext,
-	enable *bool, mode *tetragon.TracingPolicyMode) error {
+// SetMonitorMode puts the policy in monitor mode. It is a no-op if ph is nil
+// (i.e., the test has no policy).
+func (ph *PolicyHandler) SetMonitorMode(l *slog.Logger, client *cli.ClientWithContext) error {
 	if ph == nil {
 		return nil
 	}
-
-	_, err := client.Client.ConfigureTracingPolicy(client.Ctx, &tetragon.ConfigureTracingPolicyRequest{
-		Name:      ph.tpName,
-		Namespace: ph.tpNamespace,
-		Enable:    enable,
-		Mode:      mode,
-	})
-	if err == nil {
-		sMode := "nil"
-		if mode != nil {
-			sMode = mode.String()
-		}
-		l.Debug("policy configured", "enable", enable, "mode", sMode)
-		return nil
+	if err := ph.kind.SetMonitorMode(client.Ctx, client.Conn, ph.name); err != nil {
+		return fmt.Errorf("failed to configure policy: %w", err)
 	}
-
-	return fmt.Errorf("failed to configure policy: %w", err)
+	l.Debug("policy configured", "mode", "monitor")
+	return nil
 }
 
 func (ph *PolicyHandler) GetCounts(
@@ -660,18 +650,13 @@ func (ph *PolicyHandler) GetCounts(
 	if ph == nil {
 		return nil, errors.New("failed to get action counts: no policy loaded")
 	}
+	if ph.kind.ActionCounts == nil {
+		return nil, fmt.Errorf("failed to get action counts: policy kind has none: %s", ph.name)
+	}
 
-	res, err := client.Client.ListTracingPolicies(client.Ctx, &tetragon.ListTracingPoliciesRequest{})
+	counts, err := ph.kind.ActionCounts(client.Ctx, client.Conn, ph.name)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get action counts: %w", err)
 	}
-
-	for _, pol := range res.GetPolicies() {
-		if pol.Name == ph.tpName && pol.Namespace == ph.tpNamespace {
-			counts := pol.GetStats().GetActionCounters()
-			return counts, nil
-		}
-	}
-
-	return nil, errors.New("failed to get action counts: policy not found")
+	return counts, nil
 }
