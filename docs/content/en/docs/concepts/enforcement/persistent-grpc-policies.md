@@ -20,7 +20,6 @@ Start Tetragon with the following options:
 ```shell
 sudo ./tetragon \
   --btf /sys/kernel/btf/vmlinux \
-  --bpf-lib ./bpf/objs/ \
   --keep-sensors-on-exit \
   --release-pinned-bpf=false \
   --persist-grpc-policies \

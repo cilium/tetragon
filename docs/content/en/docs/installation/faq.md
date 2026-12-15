@@ -206,7 +206,7 @@ Yes! Refer to the [Container]({{< ref "/docs/installation/container">}}) or
 Otherwise you can build Tetragon from source by running `make` to generate standalone
 binaries.
 Make sure to take a look at the [Development Setup](/docs/contribution-guide/development-setup/)
-guide for the build requirements. Then use `sudo ./tetragon --bpf-lib bpf/objs`
+guide for the build requirements. Then use `sudo ./tetragon`
 to run Tetragon.
 
 ### Can I run Tetragon on Mac computers?

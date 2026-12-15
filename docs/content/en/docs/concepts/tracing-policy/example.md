@@ -135,7 +135,7 @@ echo eBPF! > /tmp/tetragon
 You can save the policy in an `example.yaml` file, compile Tetragon locally, and start Tetragon:
 
 ```shell
-sudo ./tetragon --bpf-lib bpf/objs --tracing-policy example.yaml
+sudo ./tetragon --tracing-policy example.yaml
 ```
 
 (See [Quick Kubernetes Install]({{< ref "/docs/getting-started/install-k8s" >}}) and [Quick Local
