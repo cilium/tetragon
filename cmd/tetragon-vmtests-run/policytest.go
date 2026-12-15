@@ -111,6 +111,7 @@ func policyTestCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cnf.TesterProgsTarball, "tester-progs-tarball", "", "tetragon tester progs tarball")
 	cmd.Flags().StringVar(&cnf.TetraBinary, "tetra-binary", vmrunner.DefaultTetraBinary, "path of the tetra binary to run inside the VM")
 	cmd.Flags().StringToStringVar(&cnf.Environment, "env", nil, "Set an environment variable for policytests (NAME=VALUE)")
+	cmd.Flags().StringToStringVar(&cnf.AgentConfig, "agent-config", nil, "Set a tetragon agent option in the VM (flag=value, e.g. enable-process-cred=true)")
 	cmd.Flags().StringArrayVarP(&ports, "port", "p", nil, "Forward a port (hostport[:vmport[:tcp|udp]])")
 	cmd.Flags().StringVar(&mountHostPath, "mount-host-path", "", "host path to mount inside VM")
 	cmd.Flags().StringVar(&cnf.BTFFile, "btf-file", "", "BTF file to use.")

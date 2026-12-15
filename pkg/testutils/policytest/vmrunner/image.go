@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +27,37 @@ import (
 	"github.com/cilium/tetragon/pkg/vmtests/lvh"
 )
 
-const testerProgsVMDir = "/usr/local/lib/tetragon/tester-progs"
+const (
+	testerProgsVMDir = "/usr/local/lib/tetragon/tester-progs"
+	agentConfDir     = "/etc/tetragon/tetragon.conf.d"
+)
+
+// agentOptionName matches agent flag names, which also name files
+var agentOptionName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// agentConfActions writes each AgentConfig option to its own file in the
+// agent's conf.d directory, replacing any file install.sh put there.
+func (c *Conf) agentConfActions(tmpDir string) ([]images.Action, error) {
+	if len(c.AgentConfig) == 0 {
+		return nil, nil
+	}
+	dir := filepath.Join(tmpDir, "tetragon.conf.d")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		return nil, err
+	}
+	acts := []images.Action{{Op: &images.MkdirCommand{Dir: agentConfDir}}}
+	for _, name := range slices.Sorted(maps.Keys(c.AgentConfig)) {
+		file := filepath.Join(dir, name)
+		if err := os.WriteFile(file, []byte(c.AgentConfig[name]+"\n"), 0644); err != nil {
+			return nil, err
+		}
+		acts = append(acts, images.Action{Op: &images.UploadCommand{
+			File: file,
+			Dest: path.Join(agentConfDir, name),
+		}})
+	}
+	return acts, nil
+}
 
 var errNoInstallScript = errors.New("could not find install.sh")
 
@@ -108,11 +139,17 @@ func tetragonActions(conf *Conf, tmpDir string, sel *policytest.Selection) ([]im
 			}},
 			images.Action{Op: &images.RunCommand{Cmd: filepath.Join(remoteDir, tetragonInstallSh)}},
 			images.Action{Op: &images.AppendLineCommand{
-				File: "/etc/tetragon/tetragon.conf.d/btf",
+				File: path.Join(agentConfDir, "btf"),
 				Line: vmBTFFile,
 			}},
 		)
 	}
+
+	acts, err := conf.agentConfActions(tmpDir)
+	if err != nil {
+		return nil, err
+	}
+	ret = append(ret, acts...)
 
 	// install tester progs
 	if conf.TesterProgsDir != "" {
