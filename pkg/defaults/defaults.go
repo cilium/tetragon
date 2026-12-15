@@ -12,6 +12,9 @@ const (
 	// DefaultEventMap is the default name of the Event map
 	DefaultEventMap = "tcpmon"
 
+	// DefaultDevTetragonLib is the relative path to locally built BPF objects.
+	DefaultDevTetragonLib = "bpf/objs"
+
 	// InitInfoFile is the file location for the info file.
 	// After initialization, InitInfoFile will contain a json representation of InitInfo
 	// Used by both client cli to guess unix socket address and by bugtool

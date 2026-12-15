@@ -532,7 +532,7 @@ func ParseCgroupRate(rate string) CgroupRate {
 func AddFlags(flags *pflag.FlagSet) {
 	flags.String(KeyConfigDir, "", "Configuration directory that contains a file for each option")
 	flags.BoolP(KeyDebug, "d", false, "Enable debug messages. Equivalent to '--log-level=debug'")
-	flags.String(KeyHubbleLib, defaults.DefaultTetragonLib, "Location of Tetragon libs (btf and bpf files)")
+	flags.String(KeyHubbleLib, defaults.DefaultTetragonLib, fmt.Sprintf("Location of Tetragon libs (btf and bpf files). When unset, try the default path first, then %s relative to the working directory.", defaults.DefaultDevTetragonLib))
 	flags.String(KeyBTF, "", "Location of btf")
 	flags.String(KeyClusterName, "", "Name of the cluster where Tetragon is installed")
 
