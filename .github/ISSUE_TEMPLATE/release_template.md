@@ -94,6 +94,8 @@ gitGraph
    - Follow [cilium/charts RELEASE.md] to publish the Helm chart.
    - Once the pull request is merged and the chart is published, go to [cilium/charts Validate Tetragon Helm chart workflow] and wait for the
      CI run to pass.
+   - Check that the [Image CI Releases workflow] pushed the chart to https://quay.io/repository/cilium/charts/tetragon?tab=tags
+     (`-pre.N` tags are skipped).
 
 [release blockers]: https://github.com/cilium/tetragon/issues?q=is%3Aissue+is%3Aopen+label%3Arelease-blocker
 [Image CI Releases workflow]: https://github.com/cilium/tetragon/actions/workflows/build-images-releases.yml
