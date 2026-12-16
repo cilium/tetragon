@@ -47,6 +47,7 @@ jobs:
         uses: dangome3/actions/set-commit-status@e7f9ccb098a156acd0e77a7acc54508381e1050f # pr/dangome/allow-to-set-custom-status-context
         with:
           sha: ${{ inputs.SHA || github.sha }}
+          context: Tetragon e2e Test
 
   prepare:
     needs: commit-status-start
@@ -178,4 +179,5 @@ jobs:
     uses: ./.github/workflows/common-post-jobs.yml
     with:
       sha: ${{ inputs.SHA || github.sha }}
+      context: Tetragon e2e Test
       success: ${{ needs.prepare.result == 'success' && needs.run-e2e-test.result == 'success' }}

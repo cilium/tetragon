@@ -11,6 +11,11 @@ on:
         description: "Whether all jobs in the calling workflow completed successfully."
         required: true
         type: boolean
+      context:
+        description: "Commit status context. Defaults to the name of the calling workflow."
+        required: false
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -28,6 +33,7 @@ jobs:
         with:
           sha: ${{ inputs.sha }}
           status: ${{ inputs.success && 'success' || 'failure' }}
+          context: ${{ inputs.context }}
 
   fail-workflow:
     if: ${{ inputs.success == false }}

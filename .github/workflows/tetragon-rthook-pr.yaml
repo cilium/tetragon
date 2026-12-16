@@ -44,6 +44,7 @@ jobs:
         uses: dangome3/actions/set-commit-status@e7f9ccb098a156acd0e77a7acc54508381e1050f # pr/dangome/allow-to-set-custom-status-context
         with:
           sha: ${{ inputs.SHA || github.sha }}
+          context: tetragon-rthooks test
 
   prepare:
     needs: commit-status-start
@@ -175,4 +176,5 @@ jobs:
     uses: ./.github/workflows/common-post-jobs.yml
     with:
       sha: ${{ inputs.SHA || github.sha }}
+      context: tetragon-rthooks test
       success: ${{ needs.prepare.result == 'success' && needs.test.result == 'success' }}

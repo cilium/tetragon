@@ -50,6 +50,7 @@ jobs:
         uses: dangome3/actions/set-commit-status@e7f9ccb098a156acd0e77a7acc54508381e1050f # pr/dangome/allow-to-set-custom-status-context
         with:
           sha: ${{ inputs.SHA || github.sha }}
+          context: Image CI Build
 
   build-and-push:
     runs-on: ubuntu-26.04
@@ -319,4 +320,5 @@ jobs:
     uses: ./.github/workflows/common-post-jobs.yml
     with:
       sha: ${{ inputs.SHA || github.sha }}
+      context: Image CI Build
       success: ${{ needs.build-and-push.result == 'success' && needs.helm-chart.result == 'success' }}
