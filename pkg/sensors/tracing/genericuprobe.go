@@ -646,7 +646,7 @@ func validateUprobeSpec(spec *v1alpha1.UProbeSpec, state *uprobeConfigState) err
 		return fmt.Errorf("uprobe Override action needs exactly one of either argNewSymbol, argNewOffset or argNewAddr defined; %d found", numArgNewArgs)
 	}
 	state.overrideSymbol = numArgNewArgs == 1
-	if state.overrideSymbol && !IsSODynamic(spec.Selectors) && len(spec.Symbols) > 1 {
+	if state.overrideSymbol && !selectors.HasSODynamic(spec.Selectors) && len(spec.Symbols) > 1 {
 		return errors.New("only a single uprobe symbol can be redirected")
 	}
 
@@ -721,7 +721,7 @@ func validateUprobeFeatures(spec *v1alpha1.UProbeSpec, has *uprobeHas) error {
 		if !bpf.HasUprobeRegsChange() {
 			return errors.New("can't use override regs action, no kernel support")
 		}
-		if IsSODynamic(spec.Selectors) && (!bpf.HasProbeWriteUserHelper() || !bpf.HasKfunc("bpf_iter_task_vma_new")) {
+		if selectors.HasSODynamic(spec.Selectors) && (!bpf.HasProbeWriteUserHelper() || !bpf.HasKfunc("bpf_iter_task_vma_new")) {
 			return errors.New("can't use override sopath option, no kernel support")
 		}
 		has.sleepableOffload = true
