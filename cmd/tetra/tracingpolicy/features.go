@@ -7,6 +7,7 @@ package tracingpolicy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,8 +17,13 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/cilium/tetragon/api/v1/tetragon"
+	"github.com/cilium/tetragon/pkg/bugtool"
+	"github.com/cilium/tetragon/pkg/tetragoninfo"
 
 	"github.com/cilium/tetragon/cmd/tetra/common"
 	"github.com/cilium/tetragon/pkg/btf"
@@ -25,6 +31,9 @@ import (
 	"github.com/cilium/tetragon/pkg/encoder"
 	"github.com/cilium/tetragon/pkg/option"
 	"github.com/cilium/tetragon/pkg/selectors/feats"
+
+	// required to register all selectors/feats rules from sensors
+	_ "github.com/cilium/tetragon/pkg/sensors/tracing"
 	"github.com/cilium/tetragon/pkg/tracingpolicy"
 )
 
@@ -66,8 +75,8 @@ type policyFeaturesOutput struct {
 // newPolicyFeaturesOutput converts hooks to the command output. With verify,
 // each feature is probed once, and the returned bool is false if any feature
 // is missing.
-func newPolicyFeaturesOutput(hooks []feats.HookFeatures, verify bool) (*policyFeaturesOutput, bool) {
-	out := &policyFeaturesOutput{Hooks: []hookOutput{}, verify: verify}
+func newPolicyFeaturesOutput(hooks []feats.HookFeatures, verifyFn func(f feats.SelectorFeature) bool) (*policyFeaturesOutput, bool) {
+	out := &policyFeaturesOutput{Hooks: []hookOutput{}, verify: verifyFn != nil}
 	allAvailable := true
 	for _, hook := range hooks {
 		ho := hookOutput{
@@ -76,12 +85,12 @@ func newPolicyFeaturesOutput(hooks []feats.HookFeatures, verify bool) (*policyFe
 			Name:      hook.Name,
 			Selectors: []selectorOutput{},
 		}
-		for idx, feats := range hook.Selectors {
+		for idx, features := range hook.Selectors {
 			so := selectorOutput{Index: idx, Features: []featureOutput{}}
-			for _, feat := range feats {
+			for _, feat := range features {
 				fo := featureOutput{Name: feat.Name, Reasons: feat.Reasons}
-				if verify {
-					available := feat.Fn()
+				if verifyFn != nil {
+					available := verifyFn(feat)
 					allAvailable = allAvailable && available
 					fo.Available = &available
 				}
@@ -261,18 +270,36 @@ markdown output is the same table in markdown.`,
 				return fmt.Errorf("failed to parse the features of tracing policy %s: %w", args[0], err)
 			}
 
+			var verifyFn func(f feats.SelectorFeature) bool
 			if verify {
-				if os.Geteuid() != 0 {
-					fmt.Fprintln(cmd.ErrOrStderr(), "warning: not running as root, features may be reported as missing because they can't be probed")
-				}
-				// kfunc detection only works with the kernel BTF, as
-				// the agent does, find the BTF file the same way.
-				if err := btf.InitCachedBTF(defaults.DefaultTetragonLib, btfPath); err != nil {
-					return fmt.Errorf("failed to initialize BTF: %w", err)
+				agentInfo, err := getInfoFromRunningAgent(cmd.Context())
+				if agentInfo == nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "failed to obtain agent info. Agent not running?", err)
+					if os.Geteuid() != 0 {
+						fmt.Fprintln(cmd.ErrOrStderr(), "warning: not running as root, features may be reported as missing because they can't be probed")
+					}
+					// kfunc detection only works with the kernel BTF, as
+					// the agent does, find the BTF file the same way.
+					if err := btf.InitCachedBTF(defaults.DefaultTetragonLib, btfPath); err != nil {
+						return fmt.Errorf("failed to initialize BTF: %w", err)
+					}
+					verifyFn = func(f feats.SelectorFeature) bool {
+						return f.Fn()
+					}
+				} else {
+					fmt.Fprintln(cmd.OutOrStdout(), "using running agent info")
+					verifyFn = func(f feats.SelectorFeature) bool {
+						// large_progs_enabled is config.EnableLargeProgs at runtime;
+						// see pkg/selectors/feats/selectors_reg.go.
+						if f.Name == "large_progs_enabled" {
+							return agentInfo.Probes["large"] && !agentInfo.Conf["force-small-progs"].(bool)
+						}
+						return agentInfo.Probes[f.Name]
+					}
 				}
 			}
 
-			res, allAvailable := newPolicyFeaturesOutput(hooks, verify)
+			res, allAvailable := newPolicyFeaturesOutput(hooks, verifyFn)
 			w := cmd.OutOrStdout()
 			switch output.Value {
 			case "json":
@@ -302,4 +329,25 @@ markdown output is the same table in markdown.`,
 	flags.BoolVar(&verify, "verify", false, "Probe the required bpf features on the current kernel")
 	flags.StringVar(&btfPath, "btf", "", "BTF file used to detect kfuncs with --verify (default: kernel BTF)")
 	return ret
+}
+
+// manages any error as "no agent running, fallback at actually checking bpf"
+func getInfoFromRunningAgent(ctx context.Context) (*tetragoninfo.Info, error) {
+	initInfo, err := bugtool.LoadInitInfo()
+	if err != nil {
+		return nil, err
+	}
+
+	cli, err := common.NewClient(ctx, initInfo.ServerAddr, 10*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer cli.Close()
+
+	res, err := cli.Client.GetInfo(ctx, &tetragon.GetInfoRequest{})
+	if err != nil {
+		return nil, err
+	}
+	info := tetragoninfo.Decode(res)
+	return info, nil
 }
