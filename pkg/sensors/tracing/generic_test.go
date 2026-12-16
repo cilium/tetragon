@@ -15,6 +15,7 @@ import (
 	api "github.com/cilium/tetragon/pkg/api/tracingapi"
 	gt "github.com/cilium/tetragon/pkg/generictypes"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
+	"github.com/cilium/tetragon/pkg/selectors"
 	"github.com/cilium/tetragon/pkg/tracingpolicy"
 )
 
@@ -503,7 +504,7 @@ func TestAppendMacrosSelectors(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			err := appendMacrosSelectors(test.selectors, test.macros)
+			err := selectors.AppendMacrosSelectors(test.selectors, test.macros)
 			if test.expectErr {
 				require.Error(t, err)
 			} else {
@@ -514,7 +515,7 @@ func TestAppendMacrosSelectors(t *testing.T) {
 	}
 }
 
-// TestAppendMacrosSelectorsAllFields fails when appendMacrosSelectors misses
+// TestAppendMacrosSelectorsAllFields fails when selectors.AppendMacrosSelectors misses
 // a selector field.
 func TestAppendMacrosSelectorsAllFields(t *testing.T) {
 	var macro v1alpha1.KProbeSelector
@@ -533,13 +534,13 @@ func TestAppendMacrosSelectorsAllFields(t *testing.T) {
 		case reflect.Pointer:
 			f.Set(reflect.New(f.Type().Elem()))
 		default:
-			t.Fatalf("field %s has kind %s: teach this test and appendMacrosSelectors about it", name, f.Kind())
+			t.Fatalf("field %s has kind %s: teach this test and selectors.AppendMacrosSelectors about it", name, f.Kind())
 		}
 	}
 
-	selectors := []v1alpha1.KProbeSelector{{Macros: []string{"m"}}}
-	require.NoError(t, appendMacrosSelectors(selectors, map[string]v1alpha1.KProbeSelector{"m": macro}))
+	sels := []v1alpha1.KProbeSelector{{Macros: []string{"m"}}}
+	require.NoError(t, selectors.AppendMacrosSelectors(sels, map[string]v1alpha1.KProbeSelector{"m": macro}))
 
 	macro.Macros = []string{"m"}
-	require.Equal(t, macro, selectors[0])
+	require.Equal(t, macro, sels[0])
 }

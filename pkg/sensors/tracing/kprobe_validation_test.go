@@ -71,7 +71,7 @@ func TestValidateSubStringSelectorFeatures(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.NoError(t, appendMacrosSelectors(test.selectorSpecs, test.macros))
+			require.NoError(t, selectors.AppendMacrosSelectors(test.selectorSpecs, test.macros))
 			err := validateSubStringSelectorFeatures(test.selectorSpecs)
 			if bpf.HasKfunc(test.kfunc) {
 				require.NoError(t, err)
@@ -250,7 +250,7 @@ func TestValidateReturnArgsActions(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.NoError(t, appendMacrosSelectors(test.selectorSpecs, test.macros))
+			require.NoError(t, selectors.AppendMacrosSelectors(test.selectorSpecs, test.macros))
 			err := validateReturnArgsActions(test.selectorSpecs)
 			if test.wantErr == "" {
 				require.NoError(t, err)
@@ -327,7 +327,7 @@ func TestValidateReturnSelectors(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.NoError(t, appendMacrosSelectors(test.selectorSpecs, test.macros))
+			require.NoError(t, selectors.AppendMacrosSelectors(test.selectorSpecs, test.macros))
 			err := validateReturnSelectors(test.selectorSpecs, test.hasReturn)
 			if test.wantErr == "" {
 				require.NoError(t, err)
@@ -388,7 +388,7 @@ func TestValidateKprobeReturnOverride(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.NoError(t, appendMacrosSelectors(test.selectorSpecs, test.macros))
+			require.NoError(t, selectors.AppendMacrosSelectors(test.selectorSpecs, test.macros))
 			err := validateKprobeReturnOverride(test.selectorSpecs)
 			require.ErrorIs(t, err, test.wantErr)
 			if test.wantIndex != "" {
