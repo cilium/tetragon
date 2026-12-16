@@ -1,33 +1,11 @@
 name: Tetragon e2e Test
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - 'docs/**'
-
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      PR-number:
-        required: true
-        type: string
-        description: "Pull request number."
-      context-ref:
-        required: true
-        type: string
-        description: "Context in which the workflow runs. If the pull request is from a fork, this is the pull request target branch. Otherwise, this is the pull request branch so committers can test workflow changes directly."
       SHA:
         required: true
         type: string
         description: "SHA under test (head of the pull request branch)."
-      base-SHA:
-        required: true
-        type: string
-        description: "SHA of the base branch (target branch of the pull request)."
-
-concurrency:
-  group: ${{ github.workflow }}-${{ inputs.PR-number || github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -80,19 +58,6 @@ jobs:
         SHA=${{ inputs.SHA || github.sha }}
         echo "agentImage=quay.io/cilium/tetragon-ci:${SHA}" >> $GITHUB_OUTPUT
         echo "operatorImage=quay.io/cilium/tetragon-operator-ci:${SHA}" >> $GITHUB_OUTPUT
-
-    - name: Wait Tetragon Images
-      uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
-      with:
-        timeout_minutes: 2
-        max_attempts: 30
-        retry_wait_seconds: 30
-        warning_on_retry: false
-        command: |
-          set -e
-          docker pull ${{ steps.vars.outputs.agentImage }}
-          docker pull ${{ steps.vars.outputs.operatorImage }}
-          docker rmi ${{ steps.vars.outputs.agentImage }} ${{ steps.vars.outputs.operatorImage }}
 
   run-e2e-test:
     needs: prepare
