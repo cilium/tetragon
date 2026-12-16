@@ -266,11 +266,6 @@ func parseArrayIdxStr(s string) (uint32, error) {
 	return uint32(n), nil
 }
 
-func getSizeofType(t btf.Type) uint32 {
-	ret, _ := btf.Sizeof(t)
-	return uint32(ret)
-}
-
 type btfResolver struct {
 	btfArgs    *[api.MaxBTFArgDepth]api.ConfigBTFArg
 	pathToFind []string
@@ -430,8 +425,16 @@ func (r *btfResolver) processArray(
 	idx uint32,
 ) (*btf.Type, error) {
 	targetType = ResolveNestedTypes(targetType)
+	size, err := btf.Sizeof(targetType)
+	if err != nil {
+		return nil, fmt.Errorf("index %q: %w", r.pathToFind[i], err)
+	}
+	offset := uint64(size) * uint64(idx)
+	if offset > math.MaxUint32 {
+		return nil, fmt.Errorf("index %q: offset %d does not fit in 32 bits", r.pathToFind[i], offset)
+	}
 	r.btfArgs[i].IsInitialized = uint16(1)
-	r.btfArgs[i].Offset = getSizeofType(targetType) * idx
+	r.btfArgs[i].Offset = uint32(offset)
 	if len(r.pathToFind) > i+1 {
 		return r.resolve(targetType, i+1)
 	}

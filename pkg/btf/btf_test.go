@@ -669,6 +669,42 @@ func TestParseArrayIdxStr(t *testing.T) {
 	}
 }
 
+func TestResolveBTFPathOffsetOverflow(t *testing.T) {
+	u64 := &btf.Int{Name: "u64", Size: 8}
+	root := &btf.Struct{
+		Name: "root",
+		Size: 16,
+		Members: []btf.Member{
+			{Name: "ptr", Type: &btf.Pointer{Target: u64}},
+			{Name: "func_ptr", Type: &btf.Pointer{Target: &btf.FuncProto{Return: &btf.Void{}}}, Offset: btf.Bits(64)},
+		},
+	}
+
+	tests := map[string]struct {
+		path    []string
+		wantErr bool
+	}{
+		// 8 * (2^29 - 1) still fits in the 32-bit offset.
+		"largest offset": {path: []string{"ptr", "[536870911]"}},
+		// 8 * 2^29 = 2^32 would wrap to offset 0.
+		"offset overflow": {path: []string{"ptr", "[536870912]"}, wantErr: true},
+		// A function has no size to step by.
+		"unsized element": {path: []string{"func_ptr", "[1]"}, wantErr: true},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var btfArgs [api.MaxBTFArgDepth]api.ConfigBTFArg
+			_, err := ResolveBTFPath(&btfArgs, root, tt.path)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestResolveBTFPathNestedPointers(t *testing.T) {
 	target := &btf.Struct{
 		Name: "target",
