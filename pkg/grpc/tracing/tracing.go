@@ -877,6 +877,7 @@ type MsgGenericUprobeUnix struct {
 	Data           []tracingapi.MsgGenericKprobeArg
 	Tags           []string
 	UserStackTrace [constants.PERF_MAX_STACK_DEPTH]uint64
+	ReturnAction   uint64
 }
 
 func (msg *MsgGenericUprobeUnix) GetArgs() *[]tracingapi.MsgGenericKprobeArg {
@@ -946,6 +947,7 @@ func GetProcessUprobe(event *MsgGenericUprobeUnix) *tetragon.ProcessUprobe {
 		RefCtrOffset:   event.RefCtrOffset,
 		Action:         kprobeAction(event.Msg.ActionId),
 		UserStackTrace: userStackTrace,
+		ReturnAction:   kprobeAction(event.ReturnAction),
 	}
 
 	if tetragonProcess.Pid == nil {
