@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cilium/tetragon/api/v1/tetragon"
 	ec "github.com/cilium/tetragon/api/v1/tetragon/codegen/eventchecker"
 	"github.com/cilium/tetragon/pkg/bpf"
 	telf "github.com/cilium/tetragon/pkg/elf"
@@ -180,7 +181,9 @@ spec:
 			WithOperator(lc.Ordered).
 			WithValues(
 				ec.NewKprobeArgumentChecker().WithStringArg(sm.Full("ret input")),
-			))
+			)).
+		WithAction(tetragon.KprobeAction_KPROBE_ACTION_POST).
+		WithReturnAction(tetragon.KprobeAction_KPROBE_ACTION_OVERRIDE)
 
 	// uretprobe exits with 1 when return_string's result is replaced with NULL,
 	// and is killed if a non-matching selector's Sigkill runs.
