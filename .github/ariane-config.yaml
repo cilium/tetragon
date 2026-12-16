@@ -8,7 +8,6 @@ triggers:
       - images-pipeline-ci.yml
       - run-e2e-tests.yaml
       - integration-test.yaml
-      - tetragon-rthook-pr.yaml
   /test\s*:
     workflows: *test-workflows
 
@@ -28,8 +27,5 @@ workflows:
     paths-regex: .*
     paths-ignore-regex: ^docs/
   integration-test.yaml:
-    paths-regex: .*
-    paths-ignore-regex: ^docs/
-  tetragon-rthook-pr.yaml:
     paths-regex: .*
     paths-ignore-regex: ^docs/

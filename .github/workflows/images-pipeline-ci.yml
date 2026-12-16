@@ -46,3 +46,14 @@ jobs:
     uses: ./.github/workflows/build-images-ci.yml
     with:
       SHA: ${{ inputs.SHA }}
+
+  rthooks:
+    name: rthooks
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      statuses: write
+    uses: ./.github/workflows/tetragon-rthook-pr.yaml
+    with:
+      SHA: ${{ inputs.SHA || github.sha }}
