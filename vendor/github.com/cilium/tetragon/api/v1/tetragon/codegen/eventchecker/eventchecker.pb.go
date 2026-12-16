@@ -1684,6 +1684,7 @@ type ProcessUprobeChecker struct {
 	Action         *KprobeActionChecker         `json:"action,omitempty"`
 	Data           *KprobeArgumentListMatcher   `json:"data,omitempty"`
 	UserStackTrace *StackTraceEntryListMatcher  `json:"userStackTrace,omitempty"`
+	ReturnAction   *KprobeActionChecker         `json:"returnAction,omitempty"`
 }
 
 // CheckEvent checks a single event and implements the EventChecker interface
@@ -1795,6 +1796,11 @@ func (checker *ProcessUprobeChecker) Check(event *tetragon.ProcessUprobe) error 
 				return fmt.Errorf("UserStackTrace check failed: %w", err)
 			}
 		}
+		if checker.ReturnAction != nil {
+			if err := checker.ReturnAction.Check(&event.ReturnAction); err != nil {
+				return fmt.Errorf("ReturnAction check failed: %w", err)
+			}
+		}
 		return nil
 	}
 	if err := fieldChecks(); err != nil {
@@ -1900,6 +1906,13 @@ func (checker *ProcessUprobeChecker) WithUserStackTrace(check *StackTraceEntryLi
 	return checker
 }
 
+// WithReturnAction adds a ReturnAction check to the ProcessUprobeChecker
+func (checker *ProcessUprobeChecker) WithReturnAction(check tetragon.KprobeAction) *ProcessUprobeChecker {
+	wrappedCheck := KprobeActionChecker(check)
+	checker.ReturnAction = &wrappedCheck
+	return checker
+}
+
 //FromProcessUprobe populates the ProcessUprobeChecker using data from a ProcessUprobe event
 func (checker *ProcessUprobeChecker) FromProcessUprobe(event *tetragon.ProcessUprobe) *ProcessUprobeChecker {
 	if event == nil {
@@ -1987,6 +2000,7 @@ func (checker *ProcessUprobeChecker) FromProcessUprobe(event *tetragon.ProcessUp
 			WithValues(checks...)
 		checker.UserStackTrace = lm
 	}
+	checker.ReturnAction = NewKprobeActionChecker(event.ReturnAction)
 	return checker
 }
 
