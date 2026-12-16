@@ -6,7 +6,6 @@ triggers:
     workflows: &test-workflows
       - ariane-ci.yaml
       - images-pipeline-ci.yml
-      - integration-test.yaml
   /test\s*:
     workflows: *test-workflows
 
@@ -20,8 +19,5 @@ workflows:
     # changes.
     paths-regex: .*
   images-pipeline-ci.yml:
-    paths-regex: .*
-    paths-ignore-regex: ^docs/
-  integration-test.yaml:
     paths-regex: .*
     paths-ignore-regex: ^docs/

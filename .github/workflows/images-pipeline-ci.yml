@@ -68,3 +68,14 @@ jobs:
     uses: ./.github/workflows/run-e2e-tests.yaml
     with:
       SHA: ${{ inputs.SHA || github.sha }}
+
+  integration:
+    name: integration
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      statuses: write
+    uses: ./.github/workflows/integration-test.yaml
+    with:
+      SHA: ${{ inputs.SHA || github.sha }}
