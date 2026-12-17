@@ -496,36 +496,30 @@ func testMatchCmdArgs(t *testing.T, macros map[string]v1alpha1.KProbeSelector, s
 		},
 	})
 
-	var matchedPID, wrongIndexPID uint32
-	var matchedEvents, wrongIndexEvents int
 	getcpu := testutils.RepoRootPath("contrib/tester-progs/getcpu")
+	matched := exec.CommandContext(ctx, getcpu, "ignored", "download")
+	wrongIndex := exec.CommandContext(ctx, getcpu, "download", "ignored")
+	opsDone := make(chan struct{})
+	var cmdErr error
 	ops := func() {
-		matched := exec.CommandContext(ctx, getcpu, "ignored", "download")
-		require.NoError(t, matched.Start())
-		matchedPID = uint32(matched.Process.Pid)
-		require.NoError(t, matched.Wait())
+		defer close(opsDone)
 
-		wrongIndex := exec.CommandContext(ctx, getcpu, "download", "ignored")
-		require.NoError(t, wrongIndex.Start())
-		wrongIndexPID = uint32(wrongIndex.Process.Pid)
-		require.NoError(t, wrongIndex.Wait())
-	}
-	eventFn := func(msg notify.Message) error {
-		tracepoint, ok := msg.(*tracing.MsgGenericTracepointUnix)
-		if !ok || tracepoint.Event != event {
-			return nil
+		cmdErr = matched.Run()
+		if cmdErr == nil {
+			cmdErr = wrongIndex.Run()
 		}
-
-		switch tracepoint.Msg.ProcessKey.Pid {
-		case matchedPID:
-			matchedEvents++
-		case wrongIndexPID:
-			wrongIndexEvents++
+	}
+	eventsByPID := make(map[uint32]int)
+	eventFn := func(msg notify.Message) error {
+		if tracepoint, ok := msg.(*tracing.MsgGenericTracepointUnix); ok && tracepoint.Event == event {
+			eventsByPID[tracepoint.Msg.ProcessKey.Pid]++
 		}
 		return nil
 	}
 
 	perfring.RunTest(t, ctx, ops, eventFn)
-	require.Equal(t, 1, matchedEvents)
-	require.Zero(t, wrongIndexEvents)
+	<-opsDone
+	require.NoError(t, cmdErr)
+	require.Equal(t, 1, eventsByPID[uint32(matched.Process.Pid)])
+	require.Zero(t, eventsByPID[uint32(wrongIndex.Process.Pid)])
 }
