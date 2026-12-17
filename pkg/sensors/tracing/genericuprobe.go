@@ -304,12 +304,16 @@ func loadSingleUprobeSensor(uprobeEntry *genericUprobe, args sensors.LoadProbeAr
 	if selector != nil {
 		mapLoad = append(mapLoad, selectorsMaploads(load, selector, 0, uprobeEntry.tableId.ID)...)
 
-		if load.SleepableOffload && !load.RetProbe {
+		if load.SleepableOffload {
+			dynOvs := uprobeEntry.dynOvs
+			if load.RetProbe {
+				dynOvs = nil
+			}
 			mapLoad = append(mapLoad,
 				&program.MapLoad{
 					Name: "regs_map",
 					Load: func(m *ebpf.Map, _ string) error {
-						return populateSelectorRegsMap(m, selector, uprobeEntry.dynOvs)
+						return populateSelectorRegsMap(m, selector, dynOvs)
 					},
 				},
 			)
@@ -424,12 +428,16 @@ func loadMultiUprobeSensor(ids []idtable.EntryID, args sensors.LoadProbeArgs) er
 		if selector != nil {
 			mapLoad = append(mapLoad, selectorsMaploads(load, selector, uint32(index), uprobeEntry.tableId.ID)...)
 
-			if load.SleepableOffload && !load.RetProbe {
+			if load.SleepableOffload {
+				dynOvs := uprobeEntry.dynOvs
+				if load.RetProbe {
+					dynOvs = nil
+				}
 				mapLoad = append(mapLoad,
 					&program.MapLoad{
 						Name: "regs_map",
 						Load: func(m *ebpf.Map, _ string) error {
-							return populateSelectorRegsMap(m, selector, uprobeEntry.dynOvs)
+							return populateSelectorRegsMap(m, selector, dynOvs)
 						},
 					},
 				)
@@ -601,8 +609,8 @@ func validateUprobeSpec(spec *v1alpha1.UProbeSpec, state *uprobeConfigState) err
 				if !spec.Return {
 					return errors.New("uprobe return Override requires return=true")
 				}
-				if len(action.ArgRegs) != 0 || action.ArgNewSymbol != "" || action.ArgNewOffset != 0 || action.ArgNewAddr != 0 || action.SoPath != "" {
-					return errors.New("uprobe return Override only supports argError")
+				if action.ArgNewSymbol != "" || action.ArgNewOffset != 0 || action.ArgNewAddr != 0 || action.SoPath != "" {
+					return errors.New("uprobe return Override only supports argError and argRegs")
 				}
 			}
 		}
@@ -1619,12 +1627,27 @@ func getSleepableOffloadMap(userSize int, load *program.Program) *program.Map {
 	return m
 }
 
+// returnOverrideMaps returns the maps of the return program for an Override in
+// matchReturnActions: the register assignments of the selectors, and the
+// assignments queued for the sleepable return program. They are separate from
+// the entry program's, so that a return Override can't apply the entry's.
+func returnOverrideMaps(loadret *program.Program, regsEntries int, offloadSize int) []*program.Map {
+	regsMap := program.MapBuilderProgram("regs_map", loadret)
+	regsMap.SetMaxEntries(max(regsEntries, 1))
+	if offloadSize == 0 {
+		offloadSize = option.Config.SleepableOffloadSize
+	}
+	offloadMap := program.MapBuilderProgram("sleepable_offload", loadret)
+	offloadMap.SetMaxEntries(offloadSize)
+	return []*program.Map{regsMap, offloadMap}
+}
+
 func createMultiUprobeSensor(polInfo *policyInfo, sensorPath string, multiIDs []idtable.EntryID, has uprobeHas) ([]*program.Program, []*program.Map, error) {
 	var multiRetIDs []idtable.EntryID
 	var progs []*program.Program
 	var maps []*program.Map
 	var substringMapEntries int
-	var regsMapEntries int
+	var regsMapEntries, retRegsMapEntries int
 	var entryStates, retStates []*selectors.KernelSelectorState
 
 	data := &genericStackTraceData{}
@@ -1638,6 +1661,9 @@ func createMultiUprobeSensor(polInfo *policyInfo, sensorPath string, multiIDs []
 		if gu.loadArgs.retprobe {
 			multiRetIDs = append(multiRetIDs, id)
 			retStates = append(retStates, gu.loadArgs.selectors.retrn)
+			if retrn := gu.loadArgs.selectors.retrn; retrn != nil {
+				retRegsMapEntries += len(retrn.Regs())
+			}
 		}
 		has.userStackTrace = has.userStackTrace || gu.data != nil
 		gu.data = data
@@ -1732,13 +1758,7 @@ func createMultiUprobeSensor(polInfo *policyInfo, sensorPath string, multiIDs []
 
 		loadret.SleepableOffload = has.returnOverride
 		if has.returnOverride {
-			pending := program.MapBuilderProgram("return_override", loadret)
-			size := has.sleepableOffloadSize
-			if size == 0 {
-				size = option.Config.SleepableOffloadSize
-			}
-			pending.SetMaxEntries(size)
-			maps = append(maps, pending)
+			maps = append(maps, returnOverrideMaps(loadret, retRegsMapEntries, has.sleepableOffloadSize)...)
 		}
 		maps = append(maps, polInfo.policyConfMap(loadret), polInfo.selectorStatsMap(loadret))
 
@@ -1869,13 +1889,11 @@ func createUprobeSensorFromEntry(polInfo *policyInfo, uprobeEntry *genericUprobe
 			SetPolicy(uprobeEntry.policyName)
 		loadret.SleepableOffload = has.returnOverride
 		if has.returnOverride {
-			pending := program.MapBuilderProgram("return_override", loadret)
-			size := has.sleepableOffloadSize
-			if size == 0 {
-				size = option.Config.SleepableOffloadSize
+			var retRegs int
+			if retrn := uprobeEntry.loadArgs.selectors.retrn; retrn != nil {
+				retRegs = len(retrn.Regs())
 			}
-			pending.SetMaxEntries(size)
-			maps = append(maps, pending)
+			maps = append(maps, returnOverrideMaps(loadret, retRegs, has.sleepableOffloadSize)...)
 		}
 		maps = append(maps, polInfo.policyConfMap(loadret), polInfo.selectorStatsMap(loadret))
 

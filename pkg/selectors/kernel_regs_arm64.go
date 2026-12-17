@@ -18,6 +18,9 @@ const ArgsInRegisters = 8 // Number of arguments passed by register per AArch64 
 
 const overrideIPReg = "pc"
 
+// returnValueReg holds the return value of a function.
+const returnValueReg = "x0"
+
 var defaultOverrideRegs = []string{"x0", "pc"}
 
 func ArgIndexRegister(argIndex uint32) string {
