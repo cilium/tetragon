@@ -23,6 +23,13 @@ import (
 	"github.com/cilium/tetragon/pkg/testutils/policytest"
 )
 
+func returnValueReg() string {
+	if runtime.GOARCH == "arm64" {
+		return "x0"
+	}
+	return "rax"
+}
+
 func uprobeSetArgIndex() int {
 	if runtime.GOARCH == "arm64" {
 		return 7
@@ -203,6 +210,74 @@ spec:
 		ActCountChecker: policytest.ActionCounts{
 			Post:     &postCnt,
 			Signal:   &signalCnt,
+			Override: &overrideCnt,
+		},
+	}
+}).RegisterAtInit()
+
+// A return Override with argRegs must set the full 64 bits of the return value
+// register. test_2 returns 0xdeadbeefdeadbeef, and regs-override exits with 0
+// only if it returns the value given on the command line.
+var _ = policytest.NewBuilder("uretprobe-override-regs").WithLabels("uprobes").
+	WithSkip(func(si *policytest.SkipInfo) string {
+		if !si.AgentInfo.Probes[bpf.UprobeRegsChangeProbe] {
+			return "uprobes cannot change registers"
+		}
+		if si.ParamValues["DisableUprobeMulti"] != true && !si.AgentInfo.Probes[bpf.UprobeMultiProbe] {
+			return "need uprobe multi support"
+		}
+		return ""
+	}).WithParameter(policytest.Parameter{
+	Name:    "DisableUprobeMulti",
+	Default: false,
+	Values:  []any{false, true},
+	Help:    "value of the disable-uprobe-multi policy option",
+}).WithPolicyTemplate(strings.ReplaceAll(`
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "uretprobe-override-regs"
+spec:
+  options:
+  - name: "disable-uprobe-multi"
+    value: "{{ .DisableUprobeMulti }}"
+  uprobes:
+  - path: {{ testBinary "regs-override" }}
+    symbols:
+    - test_2
+    return: true
+    returnArg:
+      index: 0
+      type: "uint64"
+    selectors:
+      - matchReturnArgs:
+          - index: 0
+            operator: "Equal"
+            values:
+              - "0xdeadbeefdeadbeef"
+        matchReturnActions:
+        - action: Override
+          argRegs:
+          - "RET=0x1122334455667788"
+`, "RET", returnValueReg())).AddScenario(func(c *policytest.Conf) *policytest.Scenario {
+	bin := c.TestBinary("regs-override")
+	upChecker := ec.NewProcessUprobeChecker("URETPROBE_OVERRIDE_REGS").
+		WithProcess(ec.NewProcessChecker().
+			WithBinary(sm.Full(bin))).
+		WithSymbol(sm.Full("test_2"))
+
+	want := "0x1122334455667788"
+	if c.TestConf != nil && c.TestConf.MonitorMode {
+		want = "0xdeadbeefdeadbeef"
+	}
+	postCnt := uint64(1)
+	overrideCnt := uint64(1)
+	return &policytest.Scenario{
+		Name:         "execute regs-override, check the return value is replaced with argRegs",
+		Trigger:      policytest.NewCmdTrigger(bin, "2", want).ExpectExitCode(0),
+		EventChecker: ec.NewUnorderedEventChecker(upChecker),
+		ActCountChecker: policytest.ActionCounts{
+			Post:     &postCnt,
 			Override: &overrideCnt,
 		},
 	}
