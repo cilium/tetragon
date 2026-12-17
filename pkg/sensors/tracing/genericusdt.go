@@ -430,12 +430,8 @@ func addUsdt(spec *v1alpha1.UsdtSpec, in *addUsdtIn, ids []idtable.EntryID, has 
 			"policy-name", in.policyName)
 	}
 
-	if selectors.HasGetUrlOrDnsLookup(spec.Selectors) {
-		return ids, fmt.Errorf("failed to configure usdt '%s/%s', GetUrl and DnsLookup actions not supported", spec.Provider, spec.Name)
-	}
-
-	if selectors.HasEnforcerAction(spec.Selectors) {
-		return ids, fmt.Errorf("failed to configure usdt '%s/%s', enforcer actions are not supported", spec.Provider, spec.Name)
+	if err := usdtActions.validate(spec.Selectors, "usdts", false); err != nil {
+		return ids, fmt.Errorf("failed to configure usdt '%s/%s', %w", spec.Provider, spec.Name, err)
 	}
 
 	// Parse Filters into kernel filter logic

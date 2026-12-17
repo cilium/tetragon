@@ -483,10 +483,8 @@ func preValidateKprobes(log logger.FieldLogger, kprobes []v1alpha1.KProbeSpec, l
 
 	// If the NotifyEnforcer action is specified, there must be at least one enforcer.
 	for _, kprobe := range kprobes {
-		if selectors.HasNotifyEnforcerAction(kprobe.Selectors) {
-			if len(enforcers) == 0 {
-				return nil, errors.New("NotifyEnforcer action specified, but spec contains no enforcers")
-			}
+		if err := kprobeActions.validate(kprobe.Selectors, "kprobes", len(enforcers) > 0); err != nil {
+			return nil, err
 		}
 	}
 
@@ -629,8 +627,10 @@ func createGenericKprobeSensor(
 		// Selectors macros are expanded in PolicyHandler, so actions added by
 		// macros are rejected too.
 		// TODO support enforcement for fentries
-		if isFentry(typ) && selectors.HasEnforcementAction(kprobes[i].Selectors) {
-			return nil, ErrFentryEnforcement
+		if isFentry(typ) {
+			if err := fentryActions.validate(kprobes[i].Selectors, "fentries", len(spec.Enforcers) > 0); err != nil {
+				return nil, err
+			}
 		}
 		if err := validateSubStringSelectorFeatures(kprobes[i].Selectors); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
