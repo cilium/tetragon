@@ -24,43 +24,49 @@ import (
 type Config string
 
 const (
-	CONFIG_AUDIT                  Config = "CONFIG_AUDIT"
-	CONFIG_AUDITSYSCALL           Config = "CONFIG_AUDITSYSCALL"
-	CONFIG_BPF                    Config = "CONFIG_BPF"
-	CONFIG_BPF_EVENTS             Config = "CONFIG_BPF_EVENTS"
-	CONFIG_BPF_JIT                Config = "CONFIG_BPF_JIT"
-	CONFIG_BPF_JIT_DEFAULT_ON     Config = "CONFIG_BPF_JIT_DEFAULT_ON"
-	CONFIG_BPF_KPROBE_OVERRIDE    Config = "CONFIG_BPF_KPROBE_OVERRIDE"
-	CONFIG_BPF_SYSCALL            Config = "CONFIG_BPF_SYSCALL"
-	CONFIG_CGROUPS                Config = "CONFIG_CGROUPS"
-	CONFIG_DEBUG_INFO_BTF         Config = "CONFIG_DEBUG_INFO_BTF"
-	CONFIG_DEBUG_INFO_BTF_MODULES Config = "CONFIG_DEBUG_INFO_BTF_MODULES"
-	CONFIG_FTRACE_SYSCALLS        Config = "CONFIG_FTRACE_SYSCALLS"
-	CONFIG_HAVE_BPF_JIT           Config = "CONFIG_HAVE_BPF_JIT"
-	CONFIG_HAVE_EBPF_JIT          Config = "CONFIG_HAVE_EBPF_JIT"
-	CONFIG_KALLSYMS_ALL           Config = "CONFIG_KALLSYMS_ALL"
-	CONFIG_SECURITY               Config = "CONFIG_SECURITY"
+	CONFIG_AUDIT                    Config = "CONFIG_AUDIT"
+	CONFIG_AUDITSYSCALL             Config = "CONFIG_AUDITSYSCALL"
+	CONFIG_BPF                      Config = "CONFIG_BPF"
+	CONFIG_BPF_EVENTS               Config = "CONFIG_BPF_EVENTS"
+	CONFIG_BPF_JIT                  Config = "CONFIG_BPF_JIT"
+	CONFIG_BPF_JIT_DEFAULT_ON       Config = "CONFIG_BPF_JIT_DEFAULT_ON"
+	CONFIG_BPF_KPROBE_OVERRIDE      Config = "CONFIG_BPF_KPROBE_OVERRIDE"
+	CONFIG_BPF_SYSCALL              Config = "CONFIG_BPF_SYSCALL"
+	CONFIG_CGROUPS                  Config = "CONFIG_CGROUPS"
+	CONFIG_DEBUG_INFO_BTF           Config = "CONFIG_DEBUG_INFO_BTF"
+	CONFIG_DEBUG_INFO_BTF_MODULES   Config = "CONFIG_DEBUG_INFO_BTF_MODULES"
+	CONFIG_FTRACE_SYSCALLS          Config = "CONFIG_FTRACE_SYSCALLS"
+	CONFIG_FUNCTION_ERROR_INJECTION Config = "CONFIG_FUNCTION_ERROR_INJECTION"
+	CONFIG_HAVE_BPF_JIT             Config = "CONFIG_HAVE_BPF_JIT"
+	CONFIG_HAVE_EBPF_JIT            Config = "CONFIG_HAVE_EBPF_JIT"
+	CONFIG_KALLSYMS                 Config = "CONFIG_KALLSYMS"
+	CONFIG_KALLSYMS_ALL             Config = "CONFIG_KALLSYMS_ALL"
+	CONFIG_SECURITY                 Config = "CONFIG_SECURITY"
+	CONFIG_X86_KERNEL_IBT           Config = "CONFIG_X86_KERNEL_IBT"
 )
 
 var (
 	getKernelConfig = sync.OnceValue(initKernelConfig)
 	kernelConfigMap = map[Config]string{
-		CONFIG_AUDIT:                  "n",
-		CONFIG_AUDITSYSCALL:           "n",
-		CONFIG_BPF:                    "n",
-		CONFIG_BPF_EVENTS:             "n",
-		CONFIG_BPF_JIT:                "n",
-		CONFIG_BPF_JIT_DEFAULT_ON:     "n",
-		CONFIG_BPF_KPROBE_OVERRIDE:    "n",
-		CONFIG_BPF_SYSCALL:            "n",
-		CONFIG_CGROUPS:                "n",
-		CONFIG_DEBUG_INFO_BTF:         "n",
-		CONFIG_DEBUG_INFO_BTF_MODULES: "n",
-		CONFIG_FTRACE_SYSCALLS:        "n",
-		CONFIG_HAVE_BPF_JIT:           "n",
-		CONFIG_HAVE_EBPF_JIT:          "n",
-		CONFIG_KALLSYMS_ALL:           "n",
-		CONFIG_SECURITY:               "n",
+		CONFIG_AUDIT:                    "n",
+		CONFIG_AUDITSYSCALL:             "n",
+		CONFIG_BPF:                      "n",
+		CONFIG_BPF_EVENTS:               "n",
+		CONFIG_BPF_JIT:                  "n",
+		CONFIG_BPF_JIT_DEFAULT_ON:       "n",
+		CONFIG_BPF_KPROBE_OVERRIDE:      "n",
+		CONFIG_BPF_SYSCALL:              "n",
+		CONFIG_CGROUPS:                  "n",
+		CONFIG_DEBUG_INFO_BTF:           "n",
+		CONFIG_DEBUG_INFO_BTF_MODULES:   "n",
+		CONFIG_FTRACE_SYSCALLS:          "n",
+		CONFIG_FUNCTION_ERROR_INJECTION: "n",
+		CONFIG_HAVE_BPF_JIT:             "n",
+		CONFIG_HAVE_EBPF_JIT:            "n",
+		CONFIG_KALLSYMS:                 "n",
+		CONFIG_KALLSYMS_ALL:             "n",
+		CONFIG_SECURITY:                 "n",
+		CONFIG_X86_KERNEL_IBT:           "n",
 	}
 )
 
