@@ -461,44 +461,61 @@ func TestMatchCmdArgs(t *testing.T) {
 		t.Skip("matchCmdArgs requires large BPF programs")
 	}
 
-	cmdArgs := []v1alpha1.CmdArgSelector{
-		{
-			Index:    1,
-			Operator: "Equal",
-			Values:   []string{"download"},
-		},
+	const event = "sys_enter_getcpu"
+	var testSelector = v1alpha1.CmdArgSelector{
+		Index:    1,
+		Operator: "Equal",
+		Values:   []string{"secondArg"},
 	}
-	macros := map[string]v1alpha1.KProbeSelector{"download": {MatchCmdArgs: cmdArgs}}
-	for name, selector := range map[string]v1alpha1.KProbeSelector{
-		"inline": {MatchCmdArgs: cmdArgs},
-		"macro":  {Macros: []string{"download"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			testMatchCmdArgs(t, macros, selector)
+
+	t.Run("selector", func(t *testing.T) {
+		testMatchCmdArgs(t, v1alpha1.TracingPolicySpec{
+			Tracepoints: []v1alpha1.TracepointSpec{
+				{
+					Subsystem: "syscalls",
+					Event:     event,
+					Selectors: []v1alpha1.KProbeSelector{
+						{
+							MatchCmdArgs: []v1alpha1.CmdArgSelector{testSelector},
+						},
+					},
+				},
+			},
 		})
-	}
+	})
+
+	t.Run("macro", func(t *testing.T) {
+		testMatchCmdArgs(t, v1alpha1.TracingPolicySpec{
+			SelectorsMacros: map[string]v1alpha1.KProbeSelector{
+				"cmdArgsMacro": {MatchCmdArgs: []v1alpha1.CmdArgSelector{testSelector}},
+			},
+			Tracepoints: []v1alpha1.TracepointSpec{
+				{
+					Subsystem: "syscalls",
+					Event:     event,
+					Selectors: []v1alpha1.KProbeSelector{
+						{
+							Macros: []string{"cmdArgsMacro"},
+						},
+					},
+				},
+			},
+		})
+	})
+
 }
 
-func testMatchCmdArgs(t *testing.T, macros map[string]v1alpha1.KProbeSelector, selector v1alpha1.KProbeSelector) {
+func testMatchCmdArgs(t *testing.T, policy v1alpha1.TracingPolicySpec) {
 	testutils.CaptureLog(t, logger.GetLogger())
 	ctx, cancel := context.WithTimeout(context.Background(), tus.Conf().CmdWaitTime)
 	defer cancel()
 
-	const event = "sys_enter_getcpu"
-	loadGenericSensorTest(t, &v1alpha1.TracingPolicySpec{
-		SelectorsMacros: macros,
-		Tracepoints: []v1alpha1.TracepointSpec{
-			{
-				Subsystem: "syscalls",
-				Event:     event,
-				Selectors: []v1alpha1.KProbeSelector{selector},
-			},
-		},
-	})
-
+	loadGenericSensorTest(t, &policy)
 	getcpu := testutils.RepoRootPath("contrib/tester-progs/getcpu")
-	matched := exec.CommandContext(ctx, getcpu, "ignored", "download")
-	wrongIndex := exec.CommandContext(ctx, getcpu, "download", "ignored")
+
+	matched := exec.CommandContext(ctx, getcpu, "firstArg", "secondArg")
+	wrongOrder := exec.CommandContext(ctx, getcpu, "secondArg", "firstArg")
+
 	opsDone := make(chan struct{})
 	var cmdErr error
 	ops := func() {
@@ -506,12 +523,14 @@ func testMatchCmdArgs(t *testing.T, macros map[string]v1alpha1.KProbeSelector, s
 
 		cmdErr = matched.Run()
 		if cmdErr == nil {
-			cmdErr = wrongIndex.Run()
+			cmdErr = wrongOrder.Run()
 		}
 	}
+
 	eventsByPID := make(map[uint32]int)
 	eventFn := func(msg notify.Message) error {
-		if tracepoint, ok := msg.(*tracing.MsgGenericTracepointUnix); ok && tracepoint.Event == event {
+		if tracepoint, ok := msg.(*tracing.MsgGenericTracepointUnix); ok &&
+			tracepoint.Event == policy.Tracepoints[0].Event {
 			eventsByPID[tracepoint.Msg.ProcessKey.Pid]++
 		}
 		return nil
@@ -519,7 +538,8 @@ func testMatchCmdArgs(t *testing.T, macros map[string]v1alpha1.KProbeSelector, s
 
 	perfring.RunTest(t, ctx, ops, eventFn)
 	<-opsDone
+
 	require.NoError(t, cmdErr)
 	require.Equal(t, 1, eventsByPID[uint32(matched.Process.Pid)])
-	require.Zero(t, eventsByPID[uint32(wrongIndex.Process.Pid)])
+	require.Zero(t, eventsByPID[uint32(wrongOrder.Process.Pid)])
 }
