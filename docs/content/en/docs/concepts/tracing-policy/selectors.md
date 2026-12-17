@@ -2564,9 +2564,9 @@ Use `Override` in `matchActions` instead.
 A uprobe `Override` in `matchReturnActions` replaces the return value with
 `argError` after the return filters match. It preserves the caller's instruction
 pointer and stack, and requires kernel support for uprobe register changes.
-Return Override supports `argError` only; register assignments and function
-redirection options are rejected. For example, this selector replaces a returned
-pointer with NULL when the returned string is exactly `"*"`:
+Return Override supports `argError` and `argRegs`; function redirection options
+are rejected. For example, this selector replaces a returned pointer with NULL
+when the returned string is exactly `"*"`:
 
 ```yaml
 return: true
@@ -2582,6 +2582,39 @@ selectors:
   - action: Override
     argError: 0
 ```
+
+With `argRegs`, a return Override writes registers when the function returns,
+instead of setting the return value register (`rax` on x86_64, `x0` on arm64)
+to `argError`. The assignments use the [`argRegs` syntax](#override-action-for-uprobe),
+except for CEL expressions, which are rejected. For example, this selector
+replaces a 64-bit return value:
+
+```yaml
+return: true
+returnArg:
+  index: 0
+  type: uint64
+selectors:
+- matchReturnArgs:
+  - index: 0
+    operator: Equal
+    values: ["0xdeadbeefdeadbeef"]
+  matchReturnActions:
+  - action: Override
+    argRegs:
+    - "rax=0x1122334455667788"
+```
+
+{{< warning >}}
+Return Override `argRegs` are not checked, use them at your own risk. When the
+function returns, the instruction pointer is already in the caller and the stack
+pointer points into the caller's stack frame. Writing the instruction pointer or
+the stack pointer, or a callee-saved register the caller relies on, can crash
+the traced application or silently change its behavior. A function usually has
+several callers, so an instruction pointer target valid for one caller is wrong
+for the others; use [`matchUserCallers`](#matchusercallers) to limit the
+selector to a single caller.
+{{< /warning >}}
 
 A uprobe `Override` in `matchActions` can't be used with `return: true`. It
 skips the rest of the function, so the return probe never runs and no event is
