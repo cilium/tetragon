@@ -46,7 +46,7 @@ tetra probe config
 The output should be similar to this:
 
 ```
-ONFIG_AUDIT:y
+CONFIG_AUDIT:y
 CONFIG_AUDITSYSCALL:y
 CONFIG_BPF:y
 CONFIG_BPF_EVENTS:y
@@ -58,10 +58,17 @@ CONFIG_CGROUPS:y
 CONFIG_DEBUG_INFO_BTF:y
 CONFIG_DEBUG_INFO_BTF_MODULES:y
 CONFIG_FTRACE_SYSCALLS:y
+CONFIG_FUNCTION_ERROR_INJECTION:y
 CONFIG_HAVE_BPF_JIT:n
 CONFIG_HAVE_EBPF_JIT:y
+CONFIG_KALLSYMS:y
+CONFIG_KALLSYMS_ALL:y
 CONFIG_SECURITY:y
+CONFIG_X86_KERNEL_IBT:y
 ```
+
+Note that `CONFIG_X86_KERNEL_IBT` only exists on amd64 kernels, so it is always
+reported as `n` on other architectures.
 
 #### Probe features at runtime with `tetra probe`
 
