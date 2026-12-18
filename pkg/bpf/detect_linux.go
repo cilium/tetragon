@@ -100,6 +100,10 @@ func HasTaskStorageHelper() bool {
 	return features.HaveProgramHelper(ebpf.Kprobe, asm.FnTaskStorageGet) == nil
 }
 
+func HasIterTaskVMANew() bool {
+	return HasKfunc("bpf_iter_task_vma_new")
+}
+
 // detectFentry checks if the kernel supports BPF fentry programs.
 // On amd64, the program type check is sufficient (trampolines landed with it in 5.5).
 // On other archs (e.g. arm64), trampolines came later than the program type, so we
@@ -948,6 +952,7 @@ var (
 	KtimeGetBootNsFeature                    = FeatureProbe{KtimeGetBootNsProbe, HasKtimeGetBootNs}
 	TaskStorageGetFeature                    = FeatureProbe{TaskStorageGet, HasTaskStorageHelper}
 	TaskIterAllProcsFeature                  = FeatureProbe{TaskIterAllProcs, HasTaskIterAllProcs}
+	IterTaskVMANewFeature                    = FeatureProbe{IterTaskVMANew, HasIterTaskVMANew}
 )
 
 // FeatureProbes lists all the feature probes, in the order they are logged
@@ -979,4 +984,5 @@ var FeatureProbes = []FeatureProbe{
 	KtimeGetBootNsFeature,
 	TaskStorageGetFeature,
 	TaskIterAllProcsFeature,
+	IterTaskVMANewFeature,
 }
