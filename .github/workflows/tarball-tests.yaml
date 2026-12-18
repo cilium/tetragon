@@ -12,8 +12,30 @@ on:
       - 'docs/**'
 
 jobs:
+  # Decides whether this workflow runs for Renovate PRs (lvh images) updates.
+  # For other events/users it always runs.
+  changes:
+    name: Check Renovate changes
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ github.event_name != 'pull_request' || github.event.pull_request.user.login != 'cilium-renovate[bot]' || steps.filter.outputs.suite == 'true' }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        if: github.event_name == 'pull_request'
+        id: filter
+        with:
+          filters: |
+            suite:
+              - '.github/workflows/vmtests.yml'
+              - '.github/workflows/vmpolicytests.yaml'
+
   standalone-tarball-builds:
     name: Build tarball (${{ matrix.arch }})
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ${{ (matrix.arch == 'arm64' && 'ubuntu-22.04-arm') || 'ubuntu-22.04' }}
     outputs:
       tag: ${{ steps.tarball.outputs.tag }}
