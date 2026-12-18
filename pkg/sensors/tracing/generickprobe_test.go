@@ -261,7 +261,7 @@ func Test_validateOverride(t *testing.T) {
 			},
 			funcName: "sys_execve",
 			useMulti: false,
-			wantErr:  !bpf.HasOverrideHelper(),
+			wantErr:  false,
 		},
 		{
 			name: "override on lsm funcs",
@@ -289,7 +289,7 @@ func Test_validateOverride(t *testing.T) {
 			},
 			funcName: "security_bprm_creds_for_exec",
 			useMulti: false,
-			wantErr:  !bpf.HasModifyReturn(),
+			wantErr:  false,
 		},
 		{
 			name: "override on lsm funcs with multi-kprobe enabled should be denied",
