@@ -140,6 +140,8 @@ type config struct {
 
 	StateScopedMapSize int
 
+	MultiKprobeMapEntries int
+
 	RetprobesCacheSize int
 
 	SleepablePreloadSize int
