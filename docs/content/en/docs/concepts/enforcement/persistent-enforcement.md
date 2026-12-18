@@ -56,7 +56,7 @@ This example shows how the persistent enforcement works on simple tracing policy
 1. Spawn tetragon with the above policy and `--keep-sensors-on-exit` option.
 
    ```shell
-   tetragon --bpf-lib bpf/objs/ --keep-sensors-on-exit --tracing-policy enforcement.yaml
+   tetragon --keep-sensors-on-exit --tracing-policy enforcement.yaml
    ```
 
 1. Verify that the enforcement policy is in place.

@@ -26,7 +26,7 @@ kubectl apply -f tracingpolicy/write.yaml
 
 Pass the file with the `--tracing-policy` flag:
 ```shell
-sudo ./tetragon --bpf-lib bpf/objs --tracing-policy tracingpolicy/write.yaml
+sudo ./tetragon --tracing-policy tracingpolicy/write.yaml
 ```
 
 ### Tetra CLI

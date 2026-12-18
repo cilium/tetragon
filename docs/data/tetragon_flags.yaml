@@ -15,7 +15,8 @@ options:
       usage: Set tetragon bpf directory (default 'tetragon')
     - name: bpf-lib
       default_value: /var/lib/tetragon/
-      usage: Location of Tetragon libs (btf and bpf files)
+      usage: |
+        Location of Tetragon libs (btf and bpf files). When unset, try the default path first, then bpf/objs relative to the working directory.
     - name: btf
       usage: Location of btf
     - name: cgroup-rate

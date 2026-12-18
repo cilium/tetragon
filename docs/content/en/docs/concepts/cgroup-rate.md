@@ -98,7 +98,7 @@ This example shows how to generate throttle events when cgroup rate monitoring i
 1. Start tetragon with cgroup rate monitoring 10 events per second.
 
    ```shell
-   tetragon --bpf-lib ./bpf/objs/ --cgroup-rate=10,1s
+   tetragon --cgroup-rate=10,1s
    ```
 
    The successful configuration will show in tetragon log.
