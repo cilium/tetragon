@@ -29,6 +29,8 @@ import (
 
 var (
 	btfFile string
+
+	errNotACast = errors.New("not a cast")
 )
 
 func btfFileExists(file string) error {
@@ -266,11 +268,6 @@ func parseArrayIdxStr(s string) (uint32, error) {
 	return uint32(n), nil
 }
 
-func getSizeofType(t btf.Type) uint32 {
-	ret, _ := btf.Sizeof(t)
-	return uint32(ret)
-}
-
 type btfResolver struct {
 	btfArgs    *[api.MaxBTFArgDepth]api.ConfigBTFArg
 	pathToFind []string
@@ -303,8 +300,8 @@ func ResolveBTFPath(
 
 	resolver := btfResolver{
 		btfArgs: btfArgs,
-		// resolve inserts implicit [0] indexes in place, so work on a
-		// copy.
+		// resolve removes casts and inserts implicit [0] indexes in
+		// place, so work on a copy.
 		pathToFind: slices.Clone(pathToFind),
 	}
 	return resolver.resolve(currentType, 0)
@@ -315,6 +312,37 @@ func (r *btfResolver) resolve(
 	i int,
 ) (*btf.Type, error) {
 	currentType = ResolveNestedTypes(currentType)
+	if castType, err := ParseBTFTypeCast(r.pathToFind[i]); !errors.Is(err, errNotACast) {
+		if err != nil {
+			return nil, err
+		}
+		// The cast takes no BTFArg slot, so drop it to keep the path
+		// index aligned with btfArgs.
+		r.pathToFind = slices.Delete(r.pathToFind, i, i+1)
+		if i == 0 {
+			// A leading cast reinterprets the value itself, e.g. a
+			// register or an argument, which only makes sense if
+			// the path then reads through it.
+			if _, ok := ResolveNestedTypes(castType).(*btf.Pointer); !ok {
+				return nil, errors.New("a cast at the start of a resolve path must be to a pointer type")
+			}
+			if len(r.pathToFind) == 0 {
+				return nil, errors.New("a cast at the start of a resolve path must be followed by a field or an index")
+			}
+		}
+		if i == len(r.pathToFind) {
+			castType = ResolveNestedTypes(castType)
+			switch t := castType.(type) {
+			case *btf.Pointer:
+				r.btfArgs[i-1].IsPointer = uint16(1)
+				castType = t.Target
+			case *btf.Int, *btf.Enum:
+				r.btfArgs[i-1].IsPointer = uint16(1)
+			}
+			return &castType, nil
+		}
+		return r.resolve(castType, i)
+	}
 	switch t := currentType.(type) {
 	case *btf.Struct:
 		return r.processMembers(currentType, t.Members, i)
@@ -332,7 +360,7 @@ func (r *btfResolver) resolve(
 			// slot. Resolve it as if the path had an explicit [0]
 			// index here.
 			r.pathToFind = slices.Insert(r.pathToFind, i, "[0]")
-			if depth := len(r.pathToFind); depth > api.MaxBTFArgDepth {
+			if depth := PathDepth(r.pathToFind); depth > api.MaxBTFArgDepth {
 				return nil, fmt.Errorf("dereferencing nested pointers needs a depth of %d, the maximum depth allowed is %d", depth, api.MaxBTFArgDepth)
 			}
 		}
@@ -430,8 +458,16 @@ func (r *btfResolver) processArray(
 	idx uint32,
 ) (*btf.Type, error) {
 	targetType = ResolveNestedTypes(targetType)
+	size, err := btf.Sizeof(targetType)
+	if err != nil {
+		return nil, fmt.Errorf("index %q: %w", r.pathToFind[i], err)
+	}
+	offset := uint64(size) * uint64(idx)
+	if offset > math.MaxUint32 {
+		return nil, fmt.Errorf("index %q: offset %d does not fit in 32 bits", r.pathToFind[i], offset)
+	}
 	r.btfArgs[i].IsInitialized = uint16(1)
-	r.btfArgs[i].Offset = getSizeofType(targetType) * idx
+	r.btfArgs[i].Offset = uint32(offset)
 	if len(r.pathToFind) > i+1 {
 		return r.resolve(targetType, i+1)
 	}
@@ -443,4 +479,37 @@ func (r *btfResolver) processArray(
 		r.btfArgs[i].IsPointer = uint16(1)
 	}
 	return &targetType, nil
+}
+
+// PathDepth returns the number of resolve path elements that take a BTFArg
+// slot. Casts are resolved at load time and take none.
+func PathDepth(path []string) int {
+	depth := 0
+	for _, step := range path {
+		if !strings.HasPrefix(step, "as(") {
+			depth++
+		}
+	}
+	return depth
+}
+
+// ParseBTFTypeCast parses an "as(type)" resolve path element and returns the
+// type it casts to. It returns errNotACast if pathElem is not a cast.
+func ParseBTFTypeCast(pathElem string) (btf.Type, error) {
+	if !strings.HasPrefix(pathElem, "as(") {
+		if strings.ContainsAny(pathElem, "()") {
+			return nil, fmt.Errorf("invalid BTF type cast %q (must be: \"as(type)\")", pathElem)
+		}
+		return nil, errNotACast
+	}
+	if !strings.HasSuffix(pathElem, ")") {
+		return nil, fmt.Errorf("invalid BTF type cast %q (must be: \"as(type)\")", pathElem)
+	}
+
+	typeExpr := strings.TrimSpace(pathElem[3 : len(pathElem)-1])
+	if typeExpr == "" {
+		return nil, errors.New("empty BTF type cast")
+	}
+
+	return ParseBTFType(typeExpr)
 }
