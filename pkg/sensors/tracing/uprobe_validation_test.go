@@ -165,7 +165,7 @@ func TestUprobeReturnOverrideValidation(t *testing.T) {
 		wantError bool
 	}{
 		{"value", v1alpha1.ActionSelector{Action: "Override", ArgError: -1}, false},
-		{"registers", v1alpha1.ActionSelector{Action: "Override", ArgRegs: []string{"rax=0"}}, true},
+		{"registers", v1alpha1.ActionSelector{Action: "Override", ArgRegs: []string{"rax=0"}}, false},
 		{"symbol", v1alpha1.ActionSelector{Action: "Override", ArgNewSymbol: "other"}, true},
 		{"address", v1alpha1.ActionSelector{Action: "Override", ArgNewAddr: 123}, true},
 		{"offset", v1alpha1.ActionSelector{Action: "Override", ArgNewOffset: 123}, true},
@@ -176,7 +176,7 @@ func TestUprobeReturnOverrideValidation(t *testing.T) {
 				Selectors: []v1alpha1.KProbeSelector{{MatchReturnActions: []v1alpha1.ActionSelector{tc.action}}}}
 			err := validateUprobeSpec(spec, &uprobeConfigState{})
 			if tc.wantError {
-				require.ErrorContains(t, err, "return Override only supports argError")
+				require.ErrorContains(t, err, "return Override only supports argError and argRegs")
 			} else {
 				require.NoError(t, err)
 				spec.Return = false
@@ -324,7 +324,6 @@ func TestUprobeReturnSensorMaps(t *testing.T) {
 		require.False(t, progs[0].SleepableOffload)
 		require.Equal(t, enabled, progs[1].SleepableOffload)
 		require.Contains(t, progs[1].PinMap, "string_maps_0")
-		require.NotContains(t, progs[1].PinMap, "regs_map")
 		// The first program to request a policy map owns it. The entry program
 		// must own policy_conf: the owner writes the policy mode while it loads,
 		// and the entry program is attached before the return program loads.
@@ -332,9 +331,14 @@ func TestUprobeReturnSensorMaps(t *testing.T) {
 		require.Same(t, progs[0], pi.policyConf.Prog)
 		require.Same(t, progs[0], pi.selectorStats.Prog)
 		if enabled {
-			require.Equal(t, uint32(17), progs[1].PinMap["return_override"].Entries.Val)
+			// The return program has its own regs_map and sleepable_offload,
+			// separate from the entry program's.
+			require.Equal(t, uint32(1), progs[1].PinMap["regs_map"].Entries.Val)
+			require.Equal(t, uint32(17), progs[1].PinMap["sleepable_offload"].Entries.Val)
+			require.NotSame(t, progs[0].PinMap["regs_map"], progs[1].PinMap["regs_map"])
 		} else {
-			require.NotContains(t, progs[1].PinMap, "return_override")
+			require.NotContains(t, progs[1].PinMap, "regs_map")
+			require.NotContains(t, progs[1].PinMap, "sleepable_offload")
 		}
 		for _, name := range []string{"policy_conf", "selector_stats"} {
 			var users int

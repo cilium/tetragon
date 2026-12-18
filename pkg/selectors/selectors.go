@@ -159,7 +159,10 @@ type KernelSelectorState struct {
 	maps *KernelSelectorMaps
 
 	isUprobe bool
-	uprobeID int
+	// uprobeReturn is set for the return selectors of uprobes, whose
+	// Override writes registers like the entry's, see parseReturnOverrideRegs.
+	uprobeReturn bool
+	uprobeID     int
 	// Override action instruction pointer delta, keyed by selector index
 	overrideActionIPDeltas map[int]int64
 
