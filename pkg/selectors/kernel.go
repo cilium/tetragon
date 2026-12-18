@@ -2216,6 +2216,19 @@ func InitKernelSelectorState(args *KernelSelectorArgs) (*KernelSelectorState, er
 
 func InitKernelReturnSelectorState(selectors []v1alpha1.KProbeSelector, returnArg *v1alpha1.KProbeArg,
 	actionArgTable *idtable.Table, listReader ValueReader, maps *KernelSelectorMaps, stateIDs map[string]StateInfo) (*KernelSelectorState, error) {
+	return initKernelReturnSelectorState(selectors, returnArg, actionArgTable, listReader, maps, stateIDs, 0)
+}
+
+// InitKernelUprobeReturnSelectorState is InitKernelReturnSelectorState for
+// uprobes: the selectors get the ID of the uprobe, like its entry selectors.
+func InitKernelUprobeReturnSelectorState(selectors []v1alpha1.KProbeSelector, returnArg *v1alpha1.KProbeArg,
+	maps *KernelSelectorMaps, stateIDs map[string]StateInfo, uprobeID int) (*KernelSelectorState, error) {
+	return initKernelReturnSelectorState(selectors, returnArg, nil, nil, maps, stateIDs, uprobeID)
+}
+
+func initKernelReturnSelectorState(selectors []v1alpha1.KProbeSelector, returnArg *v1alpha1.KProbeArg,
+	actionArgTable *idtable.Table, listReader ValueReader, maps *KernelSelectorMaps, stateIDs map[string]StateInfo,
+	uprobeID int) (*KernelSelectorState, error) {
 	parse := func(k *KernelSelectorState, selector *v1alpha1.KProbeSelector, selIdx int) error {
 		// matchStates is evaluated by the entry probe only, the return
 		// probe just needs an empty section to keep the layout.
@@ -2234,7 +2247,7 @@ func InitKernelReturnSelectorState(selectors []v1alpha1.KProbeSelector, returnAr
 		return nil
 	}
 
-	return createKernelSelectorState(selectors, listReader, maps, false, 0, nil, nil, parse)
+	return createKernelSelectorState(selectors, listReader, maps, false, uprobeID, nil, nil, parse)
 }
 
 func CleanupKernelSelectorState(state *KernelSelectorState) error {

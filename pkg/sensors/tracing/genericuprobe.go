@@ -850,8 +850,8 @@ func initUprobeSelectors(spec *v1alpha1.UProbeSpec, in *addUprobeIn, state *upro
 
 	var retrn *selectors.KernelSelectorState
 	if spec.Return {
-		retrn, err = selectors.InitKernelReturnSelectorState(spec.Selectors, spec.ReturnArg,
-			nil, nil, in.selMaps, in.stateIDs)
+		retrn, err = selectors.InitKernelUprobeReturnSelectorState(spec.Selectors, spec.ReturnArg,
+			in.selMaps, in.stateIDs, nextIdx)
 		if err != nil {
 			// we rely on addUprobe cleanup for entry selector
 			return err
