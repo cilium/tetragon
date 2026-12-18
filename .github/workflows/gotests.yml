@@ -9,7 +9,34 @@ on:
     paths-ignore:
       - 'docs/**'
 jobs:
+  # Decides whether this workflow runs for Renovate PRs (Go dependencies, Go
+  # toolchain) updates. For other events/users it always runs.
+  changes:
+    name: Check Renovate changes
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ github.event_name != 'pull_request' || github.event.pull_request.user.login != 'cilium-renovate[bot]' || steps.filter.outputs.suite == 'true' }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        if: github.event_name == 'pull_request'
+        id: filter
+        with:
+          filters: |
+            suite:
+              - 'go.mod'
+              - 'go.sum'
+              - 'api/go.mod'
+              - 'api/go.sum'
+              - 'pkg/k8s/go.mod'
+              - 'pkg/k8s/go.sum'
+              - '.github/workflows/gotests.yml'
+
   build:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -111,6 +138,8 @@ jobs:
         retention-days: 5
 
   fuzz:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     name: Go fuzz tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -158,6 +187,8 @@ jobs:
         retention-days: 5
 
   build_windows:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -175,6 +206,8 @@ jobs:
         go test --failfast .\pkg\... .\cmd\...
 
   modules:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -196,6 +229,8 @@ jobs:
       run: go test --failfast ./...
 
   race:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     name: Race detector
     runs-on: ubuntu-26.04
     timeout-minutes: 50
