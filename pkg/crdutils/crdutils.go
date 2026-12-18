@@ -16,8 +16,9 @@ import (
 	"os"
 	"reflect"
 
+	extv1 "k8s.io/apiextensions-api/pkg/apis/apiextensions/v1"
 	ext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions"
-	extv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	extconv "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apischema "k8s.io/apiextensions-apiserver/pkg/apiserver/schema"
 	"k8s.io/apiextensions-apiserver/pkg/apiserver/schema/cel"
 	structuraldefaulting "k8s.io/apiextensions-apiserver/pkg/apiserver/schema/defaulting"
@@ -49,7 +50,7 @@ type CRDContext[P CRDObject] struct {
 // NewCRDContext creates a new CRDContext from extv1.CustomResourceDefinition.
 func NewCRDContext[P CRDObject](crd *extv1.CustomResourceDefinition) (*CRDContext[P], error) {
 	var internal ext.CustomResourceDefinition
-	if err := extv1.Convert_v1_CustomResourceDefinition_To_apiextensions_CustomResourceDefinition(
+	if err := extconv.Convert_v1_CustomResourceDefinition_To_apiextensions_CustomResourceDefinition(
 		crd, &internal, nil,
 	); err != nil {
 		return nil, fmt.Errorf("failed to convert CRD: %w", err)
