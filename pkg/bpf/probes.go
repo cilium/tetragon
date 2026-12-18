@@ -31,4 +31,5 @@ const (
 	TaskStorageGet                         = "task_storage_get"
 	TaskIterAllProcs                       = "task_iter_all_procs"
 	IterTaskVMANew                         = "iter_task_vma_new"
+	SubStringCaseKfuncProbe                = "substringcase_kfunc"
 )

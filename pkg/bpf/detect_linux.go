@@ -743,6 +743,12 @@ func HasSubStringKfunc() bool {
 	return HasProgramLargeSize() && HasKfunc("bpf_strnstr")
 }
 
+// HasSubStringCaseKfunc returns true if the kernel supports the bpf_strncasestr kfunc
+// which is required for the SubString operator.
+func HasSubStringCaseKfunc() bool {
+	return HasProgramLargeSize() && HasKfunc("bpf_strncasestr")
+}
+
 // HasCopyFromUserStr returns true if the kernel supports the bpf_copy_from_user_str kfunc
 // which is required for many uprobe register-related tests.
 func HasCopyFromUserStr() bool {
@@ -953,6 +959,7 @@ var (
 	TaskStorageGetFeature                    = FeatureProbe{TaskStorageGet, HasTaskStorageHelper}
 	TaskIterAllProcsFeature                  = FeatureProbe{TaskIterAllProcs, HasTaskIterAllProcs}
 	IterTaskVMANewFeature                    = FeatureProbe{IterTaskVMANew, HasIterTaskVMANew}
+	SubStringCaseKfuncFeature                = FeatureProbe{SubStringCaseKfuncProbe, HasSubStringCaseKfunc}
 )
 
 // FeatureProbes lists all the feature probes, in the order they are logged
@@ -985,4 +992,5 @@ var FeatureProbes = []FeatureProbe{
 	TaskStorageGetFeature,
 	TaskIterAllProcsFeature,
 	IterTaskVMANewFeature,
+	SubStringCaseKfuncFeature,
 }
