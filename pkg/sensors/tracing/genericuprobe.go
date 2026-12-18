@@ -248,13 +248,17 @@ func handleGenericUprobe(r *bytes.Reader) ([]observer.Event, error) {
 	// Cache return value on merge and run return filters below before
 	// passing up to notify hooks.
 	if uprobeEntry.loadArgs.retprobe {
-		_, unix, _ = retprobeMergeEvents[*tracing.MsgGenericUprobeUnix](
+		var other *tracing.MsgGenericUprobeUnix
+		_, unix, other = retprobeMergeEvents[*tracing.MsgGenericUprobeUnix](
 			unix,
 			uprobeEntry.pendingEvents,
 			returnEvent,
 			m.RetProbeId,
 			ktimeEnter,
 			reportMergeError[*tracing.MsgGenericUprobeUnix])
+		if unix != nil {
+			unix.ReturnAction = other.Msg.ActionId
+		}
 	}
 	if unix == nil {
 		return []observer.Event{}, err
