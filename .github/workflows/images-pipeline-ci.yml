@@ -1,0 +1,81 @@
+name: Image Pipeline CI
+
+on:
+  push:
+    branches:
+      - main
+      - test*
+    paths-ignore:
+      - 'docs/**'
+
+  workflow_dispatch:
+    inputs:
+      PR-number:
+        required: true
+        type: string
+        description: "Pull request number."
+      context-ref:
+        required: true
+        type: string
+        description: "Context in which the workflow runs. If the pull request is from a fork, this is the pull request target branch. Otherwise, this is the pull request branch so committers can test workflow changes directly."
+      SHA:
+        required: true
+        type: string
+        description: "SHA under test (head of the pull request branch)."
+      base-SHA:
+        required: true
+        type: string
+        description: "SHA of the base branch (target branch of the pull request)."
+
+# Cancel any in-progress runs for the same PR number.
+# If not triggered by ariane, use the SHA as the concurrency group.
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.PR-number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    permissions:
+      contents: read
+      id-token: write
+      statuses: write
+    uses: ./.github/workflows/build-images-ci.yml
+    with:
+      SHA: ${{ inputs.SHA }}
+
+  rthooks:
+    name: rthooks
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      statuses: write
+    uses: ./.github/workflows/tetragon-rthook-pr.yaml
+    with:
+      SHA: ${{ inputs.SHA || github.sha }}
+
+  e2e:
+    name: e2e
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      statuses: write
+    uses: ./.github/workflows/run-e2e-tests.yaml
+    with:
+      SHA: ${{ inputs.SHA || github.sha }}
+
+  integration:
+    name: integration
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      statuses: write
+    uses: ./.github/workflows/integration-test.yaml
+    with:
+      SHA: ${{ inputs.SHA || github.sha }}
