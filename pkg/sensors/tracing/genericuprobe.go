@@ -1635,10 +1635,8 @@ func createMultiUprobeSensor(polInfo *policyInfo, sensorPath string, multiIDs []
 			return nil, nil, err
 		}
 		entryStates = append(entryStates, gu.loadArgs.selectors.entry)
-		selector := gu.loadArgs.selectors.entry
 		if gu.loadArgs.retprobe {
 			multiRetIDs = append(multiRetIDs, id)
-			selector = gu.loadArgs.selectors.retrn
 			retStates = append(retStates, gu.loadArgs.selectors.retrn)
 		}
 		has.userStackTrace = has.userStackTrace || gu.data != nil
@@ -1648,8 +1646,8 @@ func createMultiUprobeSensor(polInfo *policyInfo, sensorPath string, multiIDs []
 			substringMapEntries = len(gu.loadArgs.selectors.entry.SubStrings())
 		}
 
-		if selector != nil && selector.Regs() != nil {
-			regsMapEntries += len(selector.Regs())
+		if entry := gu.loadArgs.selectors.entry; entry != nil {
+			regsMapEntries += len(entry.Regs())
 		}
 	}
 
