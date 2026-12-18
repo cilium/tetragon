@@ -67,25 +67,25 @@ jobs:
         matrix:
            kernel:
               # renovate: datasource=docker depName=quay.io/lvh-images/kernel-images
-              - 'rhel8.10-20261209.112315'
+              - 'rhel8.10-20261215.093431'
               # renovate: datasource=docker depName=quay.io/lvh-images/kernel-images
-              - 'bpf-next-20261209.112315'
+              - 'bpf-next-20261215.093431'
               # renovate: datasource=docker depName=quay.io/lvh-images/kernel-images
-              - '6.18-20261209.112315'
+              - '6.18-20261215.093431'
               # renovate: datasource=docker depName=quay.io/lvh-images/kernel-images
-              - '6.12-20261209.112315'
+              - '6.12-20261215.093431'
               # renovate: datasource=docker depName=quay.io/lvh-images/kernel-images
-              - '6.6-20261209.112315'
+              - '6.6-20261215.093431'
               # renovate: datasource=docker depName=quay.io/lvh-images/kernel-images
-              - '6.1-20261209.112315'
+              - '6.1-20261215.093431'
               # renovate: datasource=docker depName=quay.io/lvh-images/kernel-images
-              - '5.15-20261209.112315'
+              - '5.15-20261215.093431'
               # renovate: datasource=docker depName=quay.io/lvh-images/kernel-images
-              - '5.10-20261209.112315'
+              - '5.10-20261215.093431'
               # renovate: datasource=docker depName=quay.io/lvh-images/kernel-images
-              - '5.4-20261209.112315'
+              - '5.4-20261215.093431'
               # renovate: datasource=docker depName=quay.io/lvh-images/kernel-images
-              - '4.19-20261209.112315'
+              - '4.19-20261215.093431'
            group:
               - 0
     concurrency:
