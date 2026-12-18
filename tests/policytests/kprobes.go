@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	ebtf "github.com/cilium/ebpf/btf"
@@ -965,5 +966,65 @@ spec:
 		ActCountChecker: policytest.ActionCounts{
 			Post: &postCnt,
 		},
+	}
+}).RegisterAtInit()
+
+// tailCallLimitCharBufArg and tailCallLimitSelector build a sys_write policy
+// with 5 char_buf args and 5 selectors that filter on a char_buf arg. With
+// return: true, every event scans all 5 selectors. On small objects, the chain
+// takes 2 tail calls per selector for the process filters, SETUP, 2 per
+// char_buf arg, 2 per selector for the argument filters, then ACTIONS and
+// SEND: 33 tail calls, the kernel limit. This is the example from
+// https://github.com/cilium/tetragon/issues/6092.
+const tailCallLimitCharBufArg = `
+    - index: 1
+      type: "char_buf"
+      sizeFromArgIndex: 2`
+
+const tailCallLimitSelector = `
+    - matchBinaries:
+      - operator: In
+        values:
+        - {{ testBinary "lseek-pipe" }}
+      matchArgs:
+      - index: 1
+        operator: "Prefix"
+        values:
+        - "lseek("`
+
+// The policy has a return probe, so every event scans all 5 selectors and
+// takes exactly the kernel limit of 33 tail calls, and the event is still
+// sent. This checks that the Go model of the tail call chain, which accepts
+// this policy, stays in sync with the BPF programs.
+var _ = policytest.NewBuilder("kprobe-tail-call-limit-small-progs").WithLabels("kprobes").
+	WithSkip(func(si *policytest.SkipInfo) string {
+		if si.AgentInfo.Probes[bpf.LargeProgsProbe] {
+			return "only small programs use TAIL_CALL_PROCESS_2 and TAIL_CALL_ARGS_2"
+		}
+		return ""
+	}).WithPolicyTemplate(`
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "kprobe-tail-call-limit-small-progs"
+spec:
+  kprobes:
+  - call: "sys_write"
+    syscall: true
+    return: true
+    returnArg:
+      index: 0
+      type: "int"
+    args:` + strings.Repeat(tailCallLimitCharBufArg, 5) + `
+    selectors:` + strings.Repeat(tailCallLimitSelector, 5) + `
+`).AddScenario(func(c *policytest.Conf) *policytest.Scenario {
+	bin := c.TestBinary("lseek-pipe")
+	return &policytest.Scenario{
+		// lseek-pipe prints "lseek(...) -> ..." to stdout.
+		Name:    "write from a hook at the tail call limit",
+		Trigger: policytest.NewCmdTrigger(bin, "-1", "0", "4444"),
+		EventChecker: ec.NewUnorderedEventChecker(ec.NewProcessKprobeChecker("write").
+			WithProcess(ec.NewProcessChecker().WithBinary(sm.Full(bin))).
+			WithFunctionName(sm.Suffix("sys_write"))),
 	}
 }).RegisterAtInit()
