@@ -34,6 +34,7 @@ var (
 	errTetragonSource = errors.New("define exactly one of TetragonInstallDir and TetragonTarball")
 	errTesterProgsSrc = errors.New("define exactly one of TesterProgsDir and TesterProgsTarball")
 	errUnitArgLine    = errors.New("an argument for the unit contains a line break")
+	errAgentOption    = errors.New("invalid agent option")
 	errVMNoStatus     = errors.New("the VM left no status, so the tests never started")
 	errVMBadStatus    = errors.New("the VM left a status it should not have")
 	errVMFailed       = errors.New("the tetra in the VM did not finish")
@@ -57,6 +58,9 @@ type Conf struct {
 	// ExtraArgs are passed to the tetra in the VM ahead of the selection
 	ExtraArgs   []string
 	Environment map[string]string
+	// AgentConfig holds agent options by flag name, such as "enable-tcp":
+	// "true". They go to /etc/tetragon/tetragon.conf.d.
+	AgentConfig map[string]string
 	// Console receives the VM console and the qemu output; nil drops them
 	Console io.Writer
 }
@@ -105,6 +109,11 @@ func New(ctx context.Context, log *slog.Logger, conf *Conf) (*Runner, error) {
 	}
 	if (conf.TesterProgsDir == "") == (conf.TesterProgsTarball == "") {
 		return nil, errTesterProgsSrc
+	}
+	for name := range conf.AgentConfig {
+		if !agentOptionName.MatchString(name) {
+			return nil, fmt.Errorf("%w: %q", errAgentOption, name)
+		}
 	}
 
 	tmpDir, err := os.MkdirTemp("", "tetragon-policytests-")
