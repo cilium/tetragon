@@ -288,17 +288,17 @@ jq 'select(.process_kprobe != null) | select(.process_kprobe.policy_name | test(
 
 ### Description
 
-Monitor the execution of binaries that exist exclusively as a computer
-memory-based artifact.
+Monitor the execution of anonymous, unlinked binaries backed by computer
+memory rather than by a persistent file.
 
 ### Use Case
 
 Often attackers execute fileless binaries that reside only in memory
 rather than on the file system to cover their traces. On Linux this
 is possible with the help of [memfd_create()](https://man7.org/linux/man-pages/man2/memfd_create.2.html)
-and [shared memory](https://man7.org/linux/man-pages/man7/shm_overview.7.html)
-anonymous files. Therefore, detecting execution of such binaries that
-live only in RAM or backed by volatile storage is a common best-practice.
+and unlinked [shared memory](https://man7.org/linux/man-pages/man7/shm_overview.7.html)
+objects. Detecting execution of these binaries, which have no hard links
+on the file system, is a common best-practice.
 
 ### Requirement
 
@@ -335,6 +335,14 @@ The output shows that the executed binary refers to a file descriptor
 The [binary_properties]({{< ref "/docs/reference/grpc-api#binaryproperties" >}})
 includes an [inode]({{< ref "/docs/reference/grpc-api#inodeproperties" >}})
 with zero links on the file system.
+
+Shared-memory executables that remain linked, such as a `/dev/shm/payload`
+file created with `shm_open`, have a nonzero link count and are not identified
+by this zero-link signal. They appear as ordinary execution events with their
+path in `/dev/shm` and can be monitored like executables in `/tmp`, for example
+by matching `.process_exec.process.binary` with `contains("/dev/shm/")`. If the
+shared-memory object is unlinked with `shm_unlink`, use the deleted-binary
+signal described below instead.
 
 ## Execution of Deleted Binaries {#exec-unlinked}
 
