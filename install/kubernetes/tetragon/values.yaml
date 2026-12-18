@@ -77,7 +77,9 @@ tetragon:
   livenessProbe: {}
   #  grpc:
   #    port: 54321
-  # -- Overrides the default startupProbe for the tetragon container.
+  # -- Overrides the default startupProbe for the tetragon container. The
+  # default allows the agent up to 10 minutes (60 failures, 10s apart) to
+  # load its BPF programs before the kubelet restarts it.
   startupProbe: {}
   #  grpc:
   #    port: 54321
