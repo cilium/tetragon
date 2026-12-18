@@ -921,6 +921,84 @@ spec:
 	}
 }).RegisterAtInit()
 
+// A Set action of a uprobe with a return probe needs a regs_map entry in the
+// entry program, and with multi uprobes, all the uprobes share that map.
+// uprobe-simple exits with the sum of the results of pizza(0), lasagna(10) and
+// maccheroni(20), which is 0 unless Set changes the arguments.
+var _ = policytest.NewBuilder("uprobe-set-return").WithLabels("uprobes").
+	WithSkip(func(si *policytest.SkipInfo) string {
+		if !si.AgentInfo.Probes[bpf.UprobeRegsChangeProbe] {
+			return "uprobes cannot change registers"
+		}
+		if si.ParamValues["DisableUprobeMulti"] != true && !si.AgentInfo.Probes[bpf.UprobeMultiProbe] {
+			return "need uprobe multi support"
+		}
+		return ""
+	}).WithParameter(policytest.Parameter{
+	Name:    "DisableUprobeMulti",
+	Default: false,
+	Values:  []any{false, true},
+	Help:    "value of the disable-uprobe-multi policy option",
+}).WithPolicyTemplate(`
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: "uprobe-set-return"
+spec:
+  options:
+  - name: "disable-uprobe-multi"
+    value: "{{ .DisableUprobeMulti }}"
+  uprobes:
+  - path: {{ testBinary "uprobe-simple" }}
+    symbols:
+    - "pizza"
+    return: true
+    returnArg:
+      index: 0
+      type: "int"
+    selectors:
+    - matchActions:
+      - action: Set
+        argIndex: 0
+        argValue: 3
+  - path: {{ testBinary "uprobe-simple" }}
+    symbols:
+    - "lasagna"
+    return: true
+    returnArg:
+      index: 0
+      type: "int"
+    selectors:
+    - matchActions:
+      - action: Set
+        argIndex: 0
+        argValue: 15
+`).AddScenario(func(c *policytest.Conf) *policytest.Scenario {
+	bin := c.TestBinary("uprobe-simple")
+	checker := func(symbol string) *ec.ProcessUprobeChecker {
+		return ec.NewProcessUprobeChecker(symbol).
+			WithProcess(ec.NewProcessChecker().WithBinary(sm.Full(bin))).
+			WithSymbol(sm.Full(symbol))
+	}
+
+	// pizza(3) returns 3 and lasagna(15) returns 5.
+	exitCode := 8
+	if c.TestConf != nil && c.TestConf.MonitorMode {
+		exitCode = 0
+	}
+	postCnt := uint64(2)
+	setCnt := uint64(2)
+	return &policytest.Scenario{
+		Name:         "execute uprobe-simple, check both set actions",
+		Trigger:      policytest.NewCmdTrigger(bin).ExpectExitCode(exitCode),
+		EventChecker: ec.NewUnorderedEventChecker(checker("pizza"), checker("lasagna")),
+		ActCountChecker: policytest.ActionCounts{
+			Post: &postCnt,
+			Set:  &setCnt,
+		},
+	}
+}).RegisterAtInit()
+
 var _ = policytest.NewBuilder("uprobe-override-set").WithLabels("uprobes").WithPolicyTemplate(`
 apiVersion: cilium.io/v1alpha1
 kind: TracingPolicy
