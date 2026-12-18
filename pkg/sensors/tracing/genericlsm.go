@@ -204,23 +204,13 @@ func isValidLsmSelectors(selectors []v1alpha1.KProbeSelector) error {
 	if err := validateNoReturnSelectors(selectors, "lsm hooks"); err != nil {
 		return err
 	}
+	if err := lsmActions.validate(selectors, "lsm hooks", false); err != nil {
+		return err
+	}
 	for _, s := range selectors {
-		if len(s.MatchActions) > 0 {
-			for _, a := range s.MatchActions {
-				switch strings.ToLower(a.Action) {
-				case "sigkill":
-				case "signal":
-				case "nopost":
-				case "override":
-				case "updatestate":
-					continue
-				case "post":
-					if a.KernelStackTrace || a.UserStackTrace {
-						return errors.New("stacktrace actions are not supported")
-					}
-				default:
-					return fmt.Errorf("%s action is not supported", a.Action)
-				}
+		for _, a := range s.MatchActions {
+			if strings.EqualFold(a.Action, "post") && (a.KernelStackTrace || a.UserStackTrace) {
+				return errors.New("stacktrace actions are not supported")
 			}
 		}
 	}

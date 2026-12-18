@@ -261,6 +261,44 @@ func (pi *policyInfo) selectorStatsMap(prog *program.Program) *program.Map {
 	return pi.selectorStats
 }
 
+// validateSpecActions checks every selector action against the capabilities
+// declared for the hook type that will run it, so that "does this hook
+// support this action?" is answered in one place.
+func validateSpecActions(spec *v1alpha1.TracingPolicySpec) error {
+	hasEnforcers := len(spec.Enforcers) > 0
+	for i := range spec.KProbes {
+		if err := kprobeActions.validate(spec.KProbes[i].Selectors, "kprobes", hasEnforcers); err != nil {
+			return fmt.Errorf("error in spec.kprobes[%d]: %w", i, err)
+		}
+	}
+	for i := range spec.Fentries {
+		if err := fentryActions.validate(spec.Fentries[i].Selectors, "fentries", hasEnforcers); err != nil {
+			return fmt.Errorf("error in spec.fentries[%d]: %w", i, err)
+		}
+	}
+	for i := range spec.Tracepoints {
+		if err := tracepointActions.validate(spec.Tracepoints[i].Selectors, "tracepoints", hasEnforcers); err != nil {
+			return fmt.Errorf("error in spec.tracepoints[%d]: %w", i, err)
+		}
+	}
+	for i := range spec.LsmHooks {
+		if err := isValidLsmSelectors(spec.LsmHooks[i].Selectors); err != nil {
+			return fmt.Errorf("error in spec.lsmHooks[%d]: %w", i, err)
+		}
+	}
+	for i := range spec.UProbes {
+		if err := uprobeActions.validate(spec.UProbes[i].Selectors, "uprobes", hasEnforcers); err != nil {
+			return fmt.Errorf("error in spec.uprobes[%d]: %w", i, err)
+		}
+	}
+	for i := range spec.Usdts {
+		if err := usdtActions.validate(spec.Usdts[i].Selectors, "usdts", hasEnforcers); err != nil {
+			return fmt.Errorf("error in spec.usdts[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
 func (pi *policyInfo) policyConfMap(prog *program.Program) *program.Map {
 	if pi.policyConf != nil {
 		return program.MapUserFrom(pi.policyConf)
@@ -313,6 +351,10 @@ func (h policyHandler) PolicyHandler(
 
 	if err := expandMacros(spec); err != nil {
 		return nil, fmt.Errorf("failed to expand selectors macros: %w", err)
+	}
+
+	if err := validateSpecActions(spec); err != nil {
+		return nil, err
 	}
 
 	polInfo, err := newPolicyInfo(policy, policyID)

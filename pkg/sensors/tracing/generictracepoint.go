@@ -434,8 +434,8 @@ func preValidateTracepoint(spec *v1alpha1.TracepointSpec) (*tpValidateInfo, erro
 func preValidateTracepoints(tracepoints []v1alpha1.TracepointSpec, enforcers []v1alpha1.EnforcerSpec) ([]*tpValidateInfo, error) {
 	ret := make([]*tpValidateInfo, len(tracepoints))
 	for i := range tracepoints {
-		if selectors.HasNotifyEnforcerAction(tracepoints[i].Selectors) && len(enforcers) == 0 {
-			return nil, fmt.Errorf("error in spec.tracepoints[%d]: NotifyEnforcer action specified, but spec contains no enforcers", i)
+		if err := tracepointActions.validate(tracepoints[i].Selectors, "tracepoints", len(enforcers) > 0); err != nil {
+			return nil, fmt.Errorf("error in spec.tracepoints[%d]: %w", i, err)
 		}
 
 		var err error
@@ -510,16 +510,11 @@ func tpValidateAndAdjustEnforcerAction(
 	sensor *sensors.Sensor,
 	tp *v1alpha1.TracepointSpec,
 	tpID int,
-	policyName string,
-	spec *v1alpha1.TracingPolicySpec) error {
+	policyName string) error {
 	registeredEnforcerMetrics := false
 	for _, sel := range tp.Selectors {
 		for _, act := range sel.MatchActions {
 			if act.Action == "NotifyEnforcer" {
-				if len(spec.Enforcers) == 0 {
-					return errors.New("NotifyEnforcer action specified, but spec contains no enforcers")
-				}
-
 				// EnforcerNotifyActionArgIndex already set, do nothing
 				if act.EnforcerNotifyActionArgIndex != nil {
 					continue
@@ -586,7 +581,7 @@ func createGenericTracepointSensor(
 	tracepoints := make([]*genericTracepoint, 0, len(confs))
 	var selectorStatsBase uint32
 	for i, tpSpec := range confs {
-		err := tpValidateAndAdjustEnforcerAction(ret, &tpSpec, i, polInfo.name, spec)
+		err := tpValidateAndAdjustEnforcerAction(ret, &tpSpec, i, polInfo.name)
 		if err != nil {
 			return nil, err
 		}

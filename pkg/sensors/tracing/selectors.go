@@ -8,6 +8,8 @@ package tracing
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/cilium/ebpf"
 
@@ -106,6 +108,80 @@ func validateNoReturnSelectors(selectorSpecs []v1alpha1.KProbeSelector, hookType
 // ErrReturnOverride is returned for an Override in matchReturnActions of a
 // kprobe or fentry.
 var ErrReturnOverride = errors.New("action Override is not supported in matchReturnActions for kprobes and fentries, use matchActions instead")
+
+// hookActions declares which selector actions a hook type supports, so that
+// "does this hook support this action?" is answered in one place instead of
+// ad hoc in each sensor. The GENERIC_* compile-time gates in
+// bpf/process/generic_calls.h are the ground truth; keep the declarations in
+// sync when an action is ported to a new hook type.
+type hookActions struct {
+	// enforcer is true when the hook implements the enforcer actions
+	// (NotifyEnforcer, CleanupEnforcerNotification), which BPF only compiles
+	// for kprobes and tracepoints.
+	enforcer bool
+	// url is true when the hook implements the GetUrl and DnsLookup actions.
+	url bool
+	// allowed, when non-nil, is the complete list of actions the hook
+	// implements in matchActions; anything else is rejected.
+	allowed []string
+	// noEnforcement is true when the hook implements no enforcement action
+	// (fentries).
+	noEnforcement bool
+}
+
+var (
+	kprobeActions     = hookActions{enforcer: true, url: true}
+	fentryActions     = hookActions{url: true, noEnforcement: true}
+	tracepointActions = hookActions{enforcer: true, url: true}
+	lsmActions        = hookActions{allowed: []string{"post", "sigkill", "signal", "nopost", "override", "updatestate"}}
+	uprobeActions     = hookActions{}
+	usdtActions       = hookActions{}
+)
+
+// validate checks every selector action against the hook's declared
+// capabilities. hasEnforcers reports whether the spec defines enforcers.
+func (h hookActions) validate(selList []v1alpha1.KProbeSelector, hookType string, hasEnforcers bool) error {
+	if h.noEnforcement && selectors.HasEnforcementAction(selList) {
+		return ErrFentryEnforcement
+	}
+	for i := range selList {
+		for j := range selList[i].MatchActions {
+			a := &selList[i].MatchActions[j]
+			if h.allowed != nil && !slices.Contains(h.allowed, strings.ToLower(a.Action)) {
+				return fmt.Errorf("%s action is not supported for %s", a.Action, hookType)
+			}
+			act := selectors.ActionTypeFromString(a.Action)
+			if err := h.checkAction(act, hookType); err != nil {
+				return err
+			}
+			if act == selectors.ActionTypeNotifyEnforcer && h.enforcer && !hasEnforcers {
+				return errors.New("NotifyEnforcer action specified, but spec contains no enforcers")
+			}
+		}
+		for j := range selList[i].MatchReturnActions {
+			if err := h.checkAction(selectors.ActionTypeFromString(selList[i].MatchReturnActions[j].Action), hookType); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkAction rejects an action class the hook does not implement. Actions
+// not recognized here are left to the remaining selector validation.
+func (h hookActions) checkAction(act int32, hookType string) error {
+	switch act {
+	case selectors.ActionTypeNotifyEnforcer, selectors.ActionTypeCleanupEnforcerNotification:
+		if !h.enforcer {
+			return fmt.Errorf("enforcer actions are not supported for %s", hookType)
+		}
+	case selectors.ActionTypeGetUrl, selectors.ActionTypeDnsLookup:
+		if !h.url {
+			return fmt.Errorf("GetUrl and DnsLookup actions not supported for %s", hookType)
+		}
+	}
+	return nil
+}
 
 // validateKprobeReturnOverride rejects Override in matchReturnActions for
 // kprobes and fentries. The return probe (kretprobe or fexit) runs after the

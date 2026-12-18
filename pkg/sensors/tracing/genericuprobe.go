@@ -587,8 +587,8 @@ type uprobeArgConfig struct {
 }
 
 func validateUprobeSpec(spec *v1alpha1.UProbeSpec, state *uprobeConfigState) error {
-	if selectors.HasEnforcerAction(spec.Selectors) {
-		return errors.New("enforcer actions are not supported for uprobes")
+	if err := uprobeActions.validate(spec.Selectors, "uprobes", false); err != nil {
+		return err
 	}
 
 	for i, selector := range spec.Selectors {
@@ -648,10 +648,6 @@ func validateUprobeSpec(spec *v1alpha1.UProbeSpec, state *uprobeConfigState) err
 	state.overrideSymbol = numArgNewArgs == 1
 	if state.overrideSymbol && !IsSODynamic(spec.Selectors) && len(spec.Symbols) > 1 {
 		return errors.New("only a single uprobe symbol can be redirected")
-	}
-
-	if selectors.HasGetUrlOrDnsLookup(spec.Selectors) {
-		return errors.New("failed to configure uprobe, GetUrl and DnsLookup actions not supported")
 	}
 
 	for sid, s := range spec.Selectors {
