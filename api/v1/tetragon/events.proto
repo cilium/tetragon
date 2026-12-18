@@ -132,12 +132,20 @@ enum FieldFilterAction {
 message FieldFilter {
   // Event types to filter or undefined to filter over all event types.
   repeated EventType event_set = 1;
-  // Fields to include or exclude.
+  // Fields to include or exclude. Paths are relative to the event body.
   google.protobuf.FieldMask fields = 2;
   // Whether to include or exclude fields.
   FieldFilterAction action = 3;
   // Whether or not the event set filter should be inverted.
   google.protobuf.BoolValue invert_event_set = 4;
+  // Envelope fields to include or exclude. Paths are relative to the
+  // GetEventsResponse envelope rather than the event body, so an event field
+  // that happens to share a name with an envelope field remains addressable
+  // through `fields`. Only whole, allowlisted envelope fields can be selected
+  // (node_name, cluster_name and node_labels); time and sub-field paths are
+  // rejected. When action is INCLUDE and this mask is set, only the listed
+  // envelope fields are kept; an empty mask keeps all envelope fields.
+  google.protobuf.FieldMask envelope_fields = 5;
 }
 
 message GetEventsRequest {
