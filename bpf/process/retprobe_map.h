@@ -11,6 +11,11 @@
 struct retprobe_key {
 	u64 id;
 	u64 tid;
+	/* Tells apart nested calls of a function on the same thread, such as
+	 * recursive calls, which would otherwise share the entry. See
+	 * retprobe_frame().
+	 */
+	u64 frame;
 };
 
 struct retprobe_info {
@@ -28,12 +33,13 @@ struct {
 } retprobe_map SEC(".maps");
 
 FUNC_INLINE bool
-retprobe_map_get(__u64 id, __u64 tid, struct retprobe_info *bufp)
+retprobe_map_get(__u64 id, __u64 tid, __u64 frame, struct retprobe_info *bufp)
 {
 	struct retprobe_info *info;
 	struct retprobe_key key = {
 		.id = id,
 		.tid = tid,
+		.frame = frame,
 	};
 
 	info = map_lookup_elem(&retprobe_map, &key);
@@ -45,11 +51,12 @@ retprobe_map_get(__u64 id, __u64 tid, struct retprobe_info *bufp)
 	return true;
 }
 
-FUNC_INLINE void retprobe_map_clear(__u64 id, __u64 tid)
+FUNC_INLINE void retprobe_map_clear(__u64 id, __u64 tid, __u64 frame)
 {
 	struct retprobe_key key = {
 		.id = id,
 		.tid = tid,
+		.frame = frame,
 	};
 	struct retprobe_info *info = map_lookup_elem(&retprobe_map, &key);
 
@@ -58,7 +65,7 @@ FUNC_INLINE void retprobe_map_clear(__u64 id, __u64 tid)
 }
 
 FUNC_INLINE void
-retprobe_map_set(__u64 id, __u64 tid, __u64 ktime, unsigned long ptr)
+retprobe_map_set(__u64 id, __u64 tid, __u64 frame, __u64 ktime, unsigned long ptr)
 {
 	struct retprobe_info info = {
 		.ktime_enter = ktime,
@@ -67,14 +74,15 @@ retprobe_map_set(__u64 id, __u64 tid, __u64 ktime, unsigned long ptr)
 	struct retprobe_key key = {
 		.id = id,
 		.tid = tid,
+		.frame = frame,
 	};
 
 	with_errmetrics(map_update_elem, &retprobe_map, &key, &info, BPF_ANY);
 }
 
 FUNC_INLINE void
-retprobe_map_set_iovec(__u64 id, __u64 tid, __u64 ktime, unsigned long ptr,
-		       unsigned long cnt)
+retprobe_map_set_iovec(__u64 id, __u64 tid, __u64 frame, __u64 ktime,
+		       unsigned long ptr, unsigned long cnt)
 {
 	struct retprobe_info info = {
 		.ktime_enter = ktime,
@@ -84,6 +92,7 @@ retprobe_map_set_iovec(__u64 id, __u64 tid, __u64 ktime, unsigned long ptr,
 	struct retprobe_key key = {
 		.id = id,
 		.tid = tid,
+		.frame = frame,
 	};
 
 	with_errmetrics(map_update_elem, &retprobe_map, &key, &info, BPF_ANY);
@@ -165,6 +174,45 @@ FUNC_INLINE __u64 retprobe_map_get_key(struct pt_regs *ctx)
 		ret = PT_REGS_FP_CORE(ctx);
 	}
 	return ret;
+}
+
+/* How far the stack pointer seen by a return probe is from the one at function
+ * entry: on x86, ret pops the return address that call pushed, while arm64
+ * keeps the return address in the link register.
+ */
+#if defined(__TARGET_ARCH_x86)
+#define RETPROBE_RETURN_SP_OFFSET 8
+#elif defined(__TARGET_ARCH_arm64)
+#define RETPROBE_RETURN_SP_OFFSET 0
+#else
+#error "unsupported architecture for RETPROBE_RETURN_SP_OFFSET"
+#endif
+
+/* The frame of a call for the retprobe_map key: the same at function entry and
+ * in the return probe, and different for nested calls on the same thread.
+ *
+ * It is the stack pointer at function entry, which the return probe gets from
+ * its own stack pointer, except for kprobes on arm64. There, the return probe
+ * of multi kprobes (fprobe on fgraph) doesn't get the stack pointer, so arm64
+ * kprobes use the frame pointer: at entry it's the caller's, which the function
+ * restores before returning, and arm64 kernels always have frame pointers, so a
+ * nested call's frame pointer is its caller's frame record. Single kprobes use
+ * it too, even though they get the stack pointer, so that all arm64 kprobes
+ * build the key the same way whether or not they fall back from multi kprobes.
+ *
+ * Programs without the registers, such as fentry/fexit, use 0.
+ */
+FUNC_INLINE __u64 retprobe_frame(void *ctx)
+{
+#if defined(__TARGET_ARCH_arm64) && (defined(GENERIC_KPROBE) || defined(GENERIC_KRETPROBE))
+	return PT_REGS_FP_CORE((struct pt_regs *)ctx);
+#elif defined(GENERIC_KPROBE) || defined(GENERIC_UPROBE)
+	return PT_REGS_SP_CORE((struct pt_regs *)ctx);
+#elif defined(GENERIC_KRETPROBE) || defined(GENERIC_URETPROBE)
+	return PT_REGS_SP_CORE((struct pt_regs *)ctx) - RETPROBE_RETURN_SP_OFFSET;
+#else
+	return 0;
+#endif
 }
 
 #endif /* __RETPROBE_MAP_H__ */
