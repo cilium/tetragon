@@ -62,7 +62,7 @@ func TestObserverSharedRodataConfig(t *testing.T) {
 	})
 
 	var iterNum byte
-	if bpf.HasKfunc("bpf_iter_num_new") && kernels.MinKernelVersion("6.9") {
+	if bpf.HasIterNum() {
 		iterNum = 1
 	}
 

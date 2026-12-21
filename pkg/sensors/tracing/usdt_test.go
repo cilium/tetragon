@@ -358,7 +358,7 @@ func TestUsdtStringArg(t *testing.T) {
 		t.Skip("Need 5.3 or newer kernel for usdt and uprobe ref_ctr_off support for this test.")
 	}
 
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 

@@ -544,7 +544,7 @@ func TestUprobeResolvePageFault(t *testing.T) {
 		t.Skip("Need 5.3 or newer kernel for uprobe ref_ctr_off support for this test.")
 	}
 
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 
@@ -936,7 +936,7 @@ func TestUprobePtRegsDataNotMatch(t *testing.T) {
 }
 
 func testUprobePtRegsPreload(t *testing.T, multi bool) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("skipping")
 	}
 
@@ -1052,7 +1052,7 @@ func TestUprobePtRegsPreloadMulti(t *testing.T) {
 }
 
 func testUprobePtRegsPreloadDouble(t *testing.T, multi bool) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("skipping")
 	}
 
@@ -1175,15 +1175,15 @@ func TestUprobePtRegsPreloadDoubleMulti(t *testing.T) {
 }
 
 func testUprobePtRegsPreloadSubstring(t *testing.T, str string, ignoreCase bool, fail, single bool) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("skipping, no string preload support")
 	}
 	if ignoreCase {
-		if !bpf.HasKfunc("bpf_strncasestr") {
+		if !bpf.HasSubStringCaseKfunc() {
 			t.Skip("skipping, can't use SubStringIgnCase operator, no kernel support")
 		}
 	} else {
-		if !bpf.HasKfunc("bpf_strnstr") {
+		if !bpf.HasSubStringKfunc() {
 			t.Skip("skipping, can't use SubString operator, no kernel support")
 		}
 	}
@@ -1383,13 +1383,13 @@ func TestUprobePtRegsPreloadSubstringIgnCaseNotMatch(t *testing.T) {
 }
 
 func testUprobePtRegsPreloadSubstringOverride(t *testing.T, single bool) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("skipping, no string preload support")
 	}
 	if !bpf.HasUprobeRegsChange() {
 		t.Skip("skipping, no regs change support in kernel")
 	}
-	if !bpf.HasKfunc("bpf_strnstr") {
+	if !bpf.HasSubStringKfunc() {
 		t.Skip("skipping, no bpf_strnstr kfunc in kernel")
 	}
 
@@ -1680,7 +1680,7 @@ func TestUprobeReturnSigkillAction(t *testing.T) {
 }
 
 func testUprobeReturnEnforcement(t *testing.T, action string) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 	if action == "Override" && !bpf.HasUprobeRegsChange() {
@@ -1762,7 +1762,7 @@ spec:
 // Selector 0 matches the entry but not the return. Selector 1 matches the
 // return, so it must only act if its entry matchArgs also match.
 func TestUprobeReturnSelectorFallthrough(t *testing.T) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 	for _, tc := range []struct {
@@ -1844,7 +1844,7 @@ spec:
 // selector, and the post must be counted on the first match, not on the last
 // selector it evaluated.
 func TestUprobeReturnSelectorStats(t *testing.T) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 	testBinary := testutils.RepoRootPath("contrib/tester-progs/regs-override")
