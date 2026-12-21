@@ -147,6 +147,41 @@ func TestParseBTFTypePointerArrayCombinations(t *testing.T) {
 	}
 }
 
+func FuzzParseBTFType(f *testing.F) {
+	for _, expr := range []string{
+		"",
+		"bool",
+		"char*[2][3]",
+		"\u00a0uint64 [ 4 ] * [ 2 ]\t",
+		"int32[4294967295]",
+		"int32[4294967296]",
+		"int32[0]",
+		"int32[64",
+		"int32)x",
+		"\xff",
+		"int[1]***********",
+		"char*[1]0",
+		"\u00a0int[1 ]  [A ] ",
+		"\xc2(",
+	} {
+		f.Add(expr)
+	}
+
+	f.Fuzz(func(t *testing.T, expr string) {
+		ty, err := ParseBTFType(expr)
+		if err != nil {
+			require.Nil(t, ty)
+			return
+		}
+		require.NotNil(t, ty)
+
+		// A complete type followed by an unmatched delimiter must be rejected.
+		ty, err = ParseBTFType(expr + ")")
+		require.Error(t, err)
+		require.Nil(t, ty)
+	})
+}
+
 func wantPtr(target btf.Type) btf.Type {
 	return &btf.Pointer{Target: target}
 }
