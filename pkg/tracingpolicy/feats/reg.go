@@ -47,6 +47,35 @@ func init() {
 		Match: AnyMatcher(selectors.HasMatchCEL, MatchOperator(selectors.SelectorOpCelExpr)),
 		Feats: []bpf.FeatureProbe{LargeProgsEnabledFeature, bpf.MixBPFAndTailCallsFeature},
 	})
+	// The small BPF programs only have the filters and the operators
+	// below in their large versions.
+	for _, rule := range []struct {
+		desc  string
+		match SelectorMatcher
+	}{
+		{"matchCmdArgs selector", selectors.HasMatchCmdArgs},
+		{"matchStates selector", selectors.HasMatchStates},
+		{"matchNamespaceChanges selector", selectors.HasMatchNamespaceChanges},
+		{"matchUserCallers selector", selectors.HasMatchUserCallers},
+		{"more than one argument filter", selectors.HasMultipleArgFilters},
+		{"more than 4 matchNamespaces", selectors.HasManyMatchNamespaces},
+		{"GT, LT or CapabilitiesGained operator", AnyMatcher(
+			MatchOperator(selectors.SelectorOpGT),
+			MatchOperator(selectors.SelectorOpLT),
+			MatchOperator(selectors.SelectorOpCapabilitiesGained),
+		)},
+		{"Prefix, NotPrefix, Postfix or NotPostfix matchBinaries operator", func(sels []v1alpha1.KProbeSelector) bool {
+			return selectors.HasBinariesOperator(sels,
+				selectors.SelectorOpPrefix, selectors.SelectorOpNotPrefix,
+				selectors.SelectorOpPostfix, selectors.SelectorOpNotPostfix)
+		}},
+	} {
+		RegisterGlobalFeatureRule(FeatureRule{
+			Desc:  rule.desc,
+			Match: rule.match,
+			Feats: []bpf.FeatureProbe{LargeProgsEnabledFeature},
+		})
+	}
 	// The small BPF programs don't send signals at all, so these actions
 	// would silently do nothing.
 	RegisterGlobalFeatureRule(FeatureRule{

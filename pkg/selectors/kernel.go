@@ -425,10 +425,6 @@ func ParseMatchPids(k *KernelSelectorState, matchPids []v1alpha1.PIDSelector) er
 
 func ParseMatchCaller(k *KernelSelectorState, caller *v1alpha1.UserCallerSelector,
 	buildIDRef uint32, elfFile *telf.SafeELFFile, path string) error {
-	if !config.EnableLargeProgs() {
-		return errors.New("caller selector requires kernel version >= 5.3")
-	}
-
 	if !kernels.MinKernelVersion("5.9.0") {
 		notes := elfFile.SectionsByType(elf.SHT_NOTE)
 		if len(notes) > 1 && notes[0].Name != ".note.gnu.build-id" {
@@ -1085,20 +1081,6 @@ func writeMatchFileType(k *KernelSelectorState, values []string, op uint32) erro
 	return writeMatchValues(k, sValues, gt.GenericU32Type, op)
 }
 
-func checkOp(op uint32) error {
-	switch op {
-	case SelectorOpGT, SelectorOpLT, SelectorOpCapabilitiesGained:
-		if !config.EnableLargeProgs() {
-			opName := selectorOpStringTable[op]
-			return fmt.Errorf(
-				"operator %d (%s) is only supported in kernels supporting large programs (normally versions >= 5.3)",
-				op, opName,
-			)
-		}
-	}
-	return nil
-}
-
 func argIndexTypeFromArgs(
 	arg *v1alpha1.ArgSelector,
 	argsIndex int,
@@ -1212,10 +1194,9 @@ func matchCmdArgsEnabled() bool {
 }
 
 func ParseMatchCmdArgs(k *KernelSelectorState, matchCmdArgs []v1alpha1.CmdArgSelector) error {
+	// The small BPF programs have no matchCmdArgs, the selectors that
+	// have some are rejected by the policy validation.
 	if !matchCmdArgsEnabled() {
-		if len(matchCmdArgs) > 0 {
-			return errors.New("matchCmdArgs requires kernels supporting large BPF programs (normally versions >= 5.3)")
-		}
 		return nil
 	}
 
@@ -1267,10 +1248,6 @@ func writeMatchSubString(k *KernelSelectorState, values []string) error {
 
 func parseMatchArg(k *KernelSelectorState, arg *v1alpha1.ArgSelector, sig []v1alpha1.KProbeArg, ty uint32) error {
 	op, err := SelectorOp(arg.Operator)
-	if err != nil {
-		return fmt.Errorf("matcharg error: %w", err)
-	}
-	err = checkOp(op)
 	if err != nil {
 		return fmt.Errorf("matcharg error: %w", err)
 	}
@@ -1675,10 +1652,9 @@ func ParseMatchWorkloads(k *KernelSelectorState, workload *v1alpha1.WorkloadsSel
 }
 
 func ParseMatchStates(k *KernelSelectorState, states []v1alpha1.StateSelector, stateIDs map[string]StateInfo) error {
+	// The small BPF programs have no matchStates, the selectors that have
+	// some are rejected by the policy validation.
 	if !config.EnableLargeProgs() {
-		if len(states) > 0 {
-			return errors.New("matchStates requires kernels supporting large BPF programs (normally versions >= 5.3)")
-		}
 		return nil
 	}
 
@@ -1845,9 +1821,6 @@ func ParseMatchNamespaceChange(k *KernelSelectorState, action *v1alpha1.Namespac
 }
 
 func ParseMatchNamespaceChanges(k *KernelSelectorState, actions []v1alpha1.NamespaceChangesSelector) error {
-	if (len(actions) == 1) && !config.EnableLargeProgs() {
-		return errors.New("matchNamespaceChanges is only supported in kernels >= 5.3")
-	}
 	loff := AdvanceSelectorLength(&k.data)
 	// maybe write the number of namespace matches
 	for _, a := range actions {
@@ -1998,17 +1971,11 @@ func ParseMatchBinary(k *KernelSelectorState, b *v1alpha1.BinarySelector, selIdx
 			k.WriteMatchBinariesPath(selectorType.keyFromSelectorID(selIdx), s)
 		}
 	case SelectorOpPrefix, SelectorOpNotPrefix:
-		if !config.EnableLargeProgs() {
-			return fmt.Errorf("%s error: \"Prefix\" and \"NotPrefix\" operators need large BPF progs (kernel>5.3)", selectorType)
-		}
 		sel.MapID, err = writePrefixBinaries(k, b.Values)
 		if err != nil {
 			return fmt.Errorf("failed to write the prefix operator for the %s selector: %w", selectorType, err)
 		}
 	case SelectorOpPostfix, SelectorOpNotPostfix:
-		if !config.EnableLargeProgs() {
-			return fmt.Errorf("%s error: \"Postfix\" and \"NotPostfix\" operators need large BPF progs (kernel>5.3)", selectorType)
-		}
 		sel.MapID, err = writePostfixBinaries(k, b.Values)
 		if err != nil {
 			return fmt.Errorf("failed to write the prefix operator for the %s selector: %w", selectorType, err)
@@ -2297,6 +2264,78 @@ func HasSODynamic(selectors []v1alpha1.KProbeSelector) bool {
 		}
 	}
 	return false
+}
+
+// anySelector returns true if fn returns true for any selector.
+func anySelector(selectors []v1alpha1.KProbeSelector, fn func(s *v1alpha1.KProbeSelector) bool) bool {
+	for i := range selectors {
+		if fn(&selectors[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasMatchCmdArgs returns true if any selector has a matchCmdArgs filter.
+func HasMatchCmdArgs(selectors []v1alpha1.KProbeSelector) bool {
+	return anySelector(selectors, func(s *v1alpha1.KProbeSelector) bool { return len(s.MatchCmdArgs) > 0 })
+}
+
+// HasMatchStates returns true if any selector has a matchStates filter.
+func HasMatchStates(selectors []v1alpha1.KProbeSelector) bool {
+	return anySelector(selectors, func(s *v1alpha1.KProbeSelector) bool { return len(s.MatchStates) > 0 })
+}
+
+// HasMatchNamespaceChanges returns true if any selector has a
+// matchNamespaceChanges filter.
+func HasMatchNamespaceChanges(selectors []v1alpha1.KProbeSelector) bool {
+	return anySelector(selectors, func(s *v1alpha1.KProbeSelector) bool { return len(s.MatchNamespaceChanges) > 0 })
+}
+
+// HasMatchUserCallers returns true if any selector has a matchUserCallers
+// filter.
+func HasMatchUserCallers(selectors []v1alpha1.KProbeSelector) bool {
+	return anySelector(selectors, func(s *v1alpha1.KProbeSelector) bool { return len(s.MatchUserCallers) > 0 })
+}
+
+// MaxArgFiltersSmall is the number of argument filters of a selector, i.e. its
+// matchArgs, matchData and matchCEL, or its matchReturnArgs, supported by the
+// small BPF programs.
+const MaxArgFiltersSmall = 1
+
+// HasMultipleArgFilters returns true if any selector has more argument
+// filters than MaxArgFiltersSmall, see ParseMatchArgs.
+func HasMultipleArgFilters(selectors []v1alpha1.KProbeSelector) bool {
+	return anySelector(selectors, func(s *v1alpha1.KProbeSelector) bool {
+		n := len(s.MatchArgs) + len(s.MatchData)
+		if s.MatchCEL != nil {
+			n++
+		}
+		return n > MaxArgFiltersSmall || len(s.MatchReturnArgs) > MaxArgFiltersSmall
+	})
+}
+
+// MaxNamespacesSmall is the number of matchNamespaces filters of a selector
+// supported by the small BPF programs, see ParseMatchNamespaces.
+const MaxNamespacesSmall = 4 // should match the value of the NUM_NS_FILTERS_SMALL in pfilter.h
+
+// HasManyMatchNamespaces returns true if any selector has more
+// matchNamespaces filters than MaxNamespacesSmall.
+func HasManyMatchNamespaces(selectors []v1alpha1.KProbeSelector) bool {
+	return anySelector(selectors, func(s *v1alpha1.KProbeSelector) bool { return len(s.MatchNamespaces) > MaxNamespacesSmall })
+}
+
+// HasBinariesOperator returns true if any selector has a matchBinaries or
+// matchParentBinaries filter using one of ops, e.g. SelectorOpPrefix.
+func HasBinariesOperator(selectors []v1alpha1.KProbeSelector, ops ...uint32) bool {
+	return anySelector(selectors, func(s *v1alpha1.KProbeSelector) bool {
+		for _, b := range slices.Concat(s.MatchBinaries, s.MatchParentBinaries) {
+			if op, err := SelectorOp(b.Operator); err == nil && slices.Contains(ops, op) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // HasMatchCEL returns true if any selector has a matchCEL filter.

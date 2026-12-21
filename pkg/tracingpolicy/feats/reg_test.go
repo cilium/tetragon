@@ -153,3 +153,31 @@ func TestAnyFeature(t *testing.T) {
 
 	require.Equal(t, []string{"yes"}, (&Feature{FeatureProbe: yes}).Alternatives())
 }
+
+func TestLargeProgsGlobalFeatureRules(t *testing.T) {
+	arg := v1alpha1.ArgSelector{Index: 0, Operator: "Equal", Values: []string{"1"}}
+	for _, test := range []struct {
+		desc string
+		sel  v1alpha1.KProbeSelector
+	}{
+		{"matchCmdArgs selector", v1alpha1.KProbeSelector{MatchCmdArgs: []v1alpha1.CmdArgSelector{{Operator: "Equal"}}}},
+		{"matchStates selector", v1alpha1.KProbeSelector{MatchStates: []v1alpha1.StateSelector{{Name: "s"}}}},
+		{"matchNamespaceChanges selector", v1alpha1.KProbeSelector{
+			MatchNamespaceChanges: []v1alpha1.NamespaceChangesSelector{{Operator: "In"}},
+		}},
+		{"matchUserCallers selector", v1alpha1.KProbeSelector{MatchUserCallers: []v1alpha1.UserCallerSelector{{Symbol: "main"}}}},
+		{"more than one argument filter", v1alpha1.KProbeSelector{MatchArgs: []v1alpha1.ArgSelector{arg, arg}}},
+		{"more than 4 matchNamespaces", v1alpha1.KProbeSelector{MatchNamespaces: make([]v1alpha1.NamespaceSelector, 5)}},
+		{"GT, LT or CapabilitiesGained operator", v1alpha1.KProbeSelector{MatchArgs: []v1alpha1.ArgSelector{{Operator: "GT"}}}},
+		{"Prefix, NotPrefix, Postfix or NotPostfix matchBinaries operator", v1alpha1.KProbeSelector{
+			MatchBinaries: []v1alpha1.BinarySelector{{Operator: "NotPostfix"}},
+		}},
+	} {
+		t.Run(test.desc, func(t *testing.T) {
+			got := selectorFeatures("kprobes", &v1alpha1.KProbeSpec{}, &test.sel)
+			require.Len(t, got, 1)
+			require.Equal(t, LargeProgsEnabledFeature.Name, got[0].Name)
+			require.Equal(t, []string{test.desc}, got[0].Reasons)
+		})
+	}
+}
