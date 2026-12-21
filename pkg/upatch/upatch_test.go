@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestParseHeader(t *testing.T) {
-	header := [360]byte{
+func validHeaderFixture() [360]byte {
+	return [360]byte{
 		0: 'P', 'A', 'N', 'U', 'D', 'R', 'H', 'S', // Magic.
 		8:  1,                                      // Version.
 		16: 'm', 'y', 'u', 'p', 'a', 't', 'c', 'h', // Name.
@@ -33,7 +33,25 @@ func TestParseHeader(t *testing.T) {
 		348: 0x68, 0x09, 0x00, 0x00, // Rodata offset.
 		352: 0x01, 0x00, 0x00, 0x00, // Payload type.
 	}
+}
+
+func TestParseHeader(t *testing.T) {
+	header := validHeaderFixture()
 	h, err := parseHeader(bytes.NewReader(header[:]))
 	require.NoError(t, err)
 	assert.Equal(t, "myupatch", h.NameString())
+}
+
+func FuzzParseHeader(f *testing.F) {
+	header := validHeaderFixture()
+	f.Add(header[:])
+	f.Add(header[:len(header)-1])
+	f.Add([]byte{})
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		_, err := parseHeader(bytes.NewReader(data))
+		if len(data) < len(header) && err == nil {
+			t.Fatalf("accepted a truncated header of %d bytes", len(data))
+		}
+	})
 }
