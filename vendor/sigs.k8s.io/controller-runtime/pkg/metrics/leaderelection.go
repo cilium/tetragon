@@ -38,7 +38,7 @@ var (
 )
 
 func init() {
-	Registry.MustRegister(leaderGauge, leaderSlowpathCounter)
+	Registry.MustRegister(leaderGauge)
 	leaderelection.SetProvider(leaderelectionMetricsProvider{})
 }
 

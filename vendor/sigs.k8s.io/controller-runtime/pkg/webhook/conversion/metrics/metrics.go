@@ -24,10 +24,10 @@ import (
 var (
 	// WebhookPanics is a prometheus counter metrics which holds the total
 	// number of panics from conversion webhooks.
-	WebhookPanics = prometheus.NewCounter(prometheus.CounterOpts{
+	WebhookPanics = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "controller_runtime_conversion_webhook_panics_total",
 		Help: "Total number of conversion webhook panics",
-	})
+	}, []string{})
 )
 
 func init() {
@@ -35,5 +35,5 @@ func init() {
 		WebhookPanics,
 	)
 	// Init metric.
-	WebhookPanics.Add(0)
+	WebhookPanics.WithLabelValues().Add(0)
 }

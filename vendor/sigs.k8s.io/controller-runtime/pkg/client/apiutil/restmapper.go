@@ -17,7 +17,6 @@ limitations under the License.
 package apiutil
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"sync"
@@ -29,21 +28,11 @@ import (
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
-
-	"sigs.k8s.io/controller-runtime/pkg/internal/legacyrestmapper"
 )
-
-// RESTMapper is a RESTMapper that implements both the context-aware
-// meta.RESTMapperWithContext and the legacy meta.RESTMapper interface.
-//
-// The methods of meta.RESTMapperWithContext should be preferred because they support
-// cancellation and contextual logging. The legacy methods are copied from meta.RESTMapper
-// and use context.Background().
-type RESTMapper = legacyrestmapper.RESTMapper
 
 // NewDynamicRESTMapper returns a dynamic RESTMapper for cfg. The dynamic
 // RESTMapper dynamically discovers resource types at runtime.
-func NewDynamicRESTMapper(cfg *rest.Config, httpClient *http.Client) (RESTMapper, error) {
+func NewDynamicRESTMapper(cfg *rest.Config, httpClient *http.Client) (meta.RESTMapper, error) {
 	if httpClient == nil {
 		return nil, fmt.Errorf("httpClient must not be nil, consider using rest.HTTPClientFor(c) to create a client")
 	}
@@ -53,19 +42,19 @@ func NewDynamicRESTMapper(cfg *rest.Config, httpClient *http.Client) (RESTMapper
 		return nil, err
 	}
 
-	return legacyrestmapper.Wrap(&mapper{
-		mapper:      restmapper.NewDiscoveryRESTMapperWithContext([]*restmapper.APIGroupResources{}),
+	return &mapper{
+		mapper:      restmapper.NewDiscoveryRESTMapper([]*restmapper.APIGroupResources{}),
 		client:      client,
 		knownGroups: map[string]*restmapper.APIGroupResources{},
 		apiGroups:   map[string]*metav1.APIGroup{},
-	}), nil
+	}, nil
 }
 
-// mapper is a meta.RESTMapperWithContext that will lazily query the provided
+// mapper is a RESTMapper that will lazily query the provided
 // client for discovery information to do REST mappings.
 type mapper struct {
-	mapper      meta.RESTMapperWithContext
-	client      discovery.AggregatedDiscoveryInterfaceWithContext
+	mapper      meta.RESTMapper
+	client      discovery.AggregatedDiscoveryInterface
 	knownGroups map[string]*restmapper.APIGroupResources
 	apiGroups   map[string]*metav1.APIGroup
 
@@ -77,90 +66,90 @@ type mapper struct {
 	mu sync.RWMutex
 }
 
-// KindForWithContext implements meta.RESTMapperWithContext.KindForWithContext.
-func (m *mapper) KindForWithContext(ctx context.Context, resource schema.GroupVersionResource) (schema.GroupVersionKind, error) {
-	res, err := m.getMapper().KindForWithContext(ctx, resource)
+// KindFor implements Mapper.KindFor.
+func (m *mapper) KindFor(resource schema.GroupVersionResource) (schema.GroupVersionKind, error) {
+	res, err := m.getMapper().KindFor(resource)
 	if meta.IsNoMatchError(err) {
-		if err := m.addKnownGroupAndReload(ctx, resource.Group, resource.Version); err != nil {
+		if err := m.addKnownGroupAndReload(resource.Group, resource.Version); err != nil {
 			return schema.GroupVersionKind{}, err
 		}
-		res, err = m.getMapper().KindForWithContext(ctx, resource)
+		res, err = m.getMapper().KindFor(resource)
 	}
 
 	return res, err
 }
 
-// KindsForWithContext implements meta.RESTMapperWithContext.KindsForWithContext.
-func (m *mapper) KindsForWithContext(ctx context.Context, resource schema.GroupVersionResource) ([]schema.GroupVersionKind, error) {
-	res, err := m.getMapper().KindsForWithContext(ctx, resource)
+// KindsFor implements Mapper.KindsFor.
+func (m *mapper) KindsFor(resource schema.GroupVersionResource) ([]schema.GroupVersionKind, error) {
+	res, err := m.getMapper().KindsFor(resource)
 	if meta.IsNoMatchError(err) {
-		if err := m.addKnownGroupAndReload(ctx, resource.Group, resource.Version); err != nil {
+		if err := m.addKnownGroupAndReload(resource.Group, resource.Version); err != nil {
 			return nil, err
 		}
-		res, err = m.getMapper().KindsForWithContext(ctx, resource)
+		res, err = m.getMapper().KindsFor(resource)
 	}
 
 	return res, err
 }
 
-// ResourceForWithContext implements meta.RESTMapperWithContext.ResourceForWithContext.
-func (m *mapper) ResourceForWithContext(ctx context.Context, input schema.GroupVersionResource) (schema.GroupVersionResource, error) {
-	res, err := m.getMapper().ResourceForWithContext(ctx, input)
+// ResourceFor implements Mapper.ResourceFor.
+func (m *mapper) ResourceFor(input schema.GroupVersionResource) (schema.GroupVersionResource, error) {
+	res, err := m.getMapper().ResourceFor(input)
 	if meta.IsNoMatchError(err) {
-		if err := m.addKnownGroupAndReload(ctx, input.Group, input.Version); err != nil {
+		if err := m.addKnownGroupAndReload(input.Group, input.Version); err != nil {
 			return schema.GroupVersionResource{}, err
 		}
-		res, err = m.getMapper().ResourceForWithContext(ctx, input)
+		res, err = m.getMapper().ResourceFor(input)
 	}
 
 	return res, err
 }
 
-// ResourcesForWithContext implements meta.RESTMapperWithContext.ResourcesForWithContext.
-func (m *mapper) ResourcesForWithContext(ctx context.Context, input schema.GroupVersionResource) ([]schema.GroupVersionResource, error) {
-	res, err := m.getMapper().ResourcesForWithContext(ctx, input)
+// ResourcesFor implements Mapper.ResourcesFor.
+func (m *mapper) ResourcesFor(input schema.GroupVersionResource) ([]schema.GroupVersionResource, error) {
+	res, err := m.getMapper().ResourcesFor(input)
 	if meta.IsNoMatchError(err) {
-		if err := m.addKnownGroupAndReload(ctx, input.Group, input.Version); err != nil {
+		if err := m.addKnownGroupAndReload(input.Group, input.Version); err != nil {
 			return nil, err
 		}
-		res, err = m.getMapper().ResourcesForWithContext(ctx, input)
+		res, err = m.getMapper().ResourcesFor(input)
 	}
 
 	return res, err
 }
 
-// RESTMappingWithContext implements meta.RESTMapperWithContext.RESTMappingWithContext.
-func (m *mapper) RESTMappingWithContext(ctx context.Context, gk schema.GroupKind, versions ...string) (*meta.RESTMapping, error) {
-	res, err := m.getMapper().RESTMappingWithContext(ctx, gk, versions...)
+// RESTMapping implements Mapper.RESTMapping.
+func (m *mapper) RESTMapping(gk schema.GroupKind, versions ...string) (*meta.RESTMapping, error) {
+	res, err := m.getMapper().RESTMapping(gk, versions...)
 	if meta.IsNoMatchError(err) {
-		if err := m.addKnownGroupAndReload(ctx, gk.Group, versions...); err != nil {
+		if err := m.addKnownGroupAndReload(gk.Group, versions...); err != nil {
 			return nil, err
 		}
-		res, err = m.getMapper().RESTMappingWithContext(ctx, gk, versions...)
+		res, err = m.getMapper().RESTMapping(gk, versions...)
 	}
 
 	return res, err
 }
 
-// RESTMappingsWithContext implements meta.RESTMapperWithContext.RESTMappingsWithContext.
-func (m *mapper) RESTMappingsWithContext(ctx context.Context, gk schema.GroupKind, versions ...string) ([]*meta.RESTMapping, error) {
-	res, err := m.getMapper().RESTMappingsWithContext(ctx, gk, versions...)
+// RESTMappings implements Mapper.RESTMappings.
+func (m *mapper) RESTMappings(gk schema.GroupKind, versions ...string) ([]*meta.RESTMapping, error) {
+	res, err := m.getMapper().RESTMappings(gk, versions...)
 	if meta.IsNoMatchError(err) {
-		if err := m.addKnownGroupAndReload(ctx, gk.Group, versions...); err != nil {
+		if err := m.addKnownGroupAndReload(gk.Group, versions...); err != nil {
 			return nil, err
 		}
-		res, err = m.getMapper().RESTMappingsWithContext(ctx, gk, versions...)
+		res, err = m.getMapper().RESTMappings(gk, versions...)
 	}
 
 	return res, err
 }
 
-// ResourceSingularizerWithContext implements meta.RESTMapperWithContext.ResourceSingularizerWithContext.
-func (m *mapper) ResourceSingularizerWithContext(ctx context.Context, resource string) (string, error) {
-	return m.getMapper().ResourceSingularizerWithContext(ctx, resource)
+// ResourceSingularizer implements Mapper.ResourceSingularizer.
+func (m *mapper) ResourceSingularizer(resource string) (string, error) {
+	return m.getMapper().ResourceSingularizer(resource)
 }
 
-func (m *mapper) getMapper() meta.RESTMapperWithContext {
+func (m *mapper) getMapper() meta.RESTMapper {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.mapper
@@ -168,7 +157,7 @@ func (m *mapper) getMapper() meta.RESTMapperWithContext {
 
 // addKnownGroupAndReload reloads the mapper with updated information about missing API group.
 // versions can be specified for partial updates, for instance for v1beta1 version only.
-func (m *mapper) addKnownGroupAndReload(ctx context.Context, groupName string, versions ...string) error {
+func (m *mapper) addKnownGroupAndReload(groupName string, versions ...string) error {
 	// versions will here be [""] if the forwarded Version value of
 	// GroupVersionResource (in calling method) was not specified.
 	if len(versions) == 1 && versions[0] == "" {
@@ -184,7 +173,7 @@ func (m *mapper) addKnownGroupAndReload(ctx context.Context, groupName string, v
 	// We always run this once, because if the server supports aggregated discovery, this will
 	// load everything with two api calls which we assume is overall cheaper.
 	if len(versions) == 0 || !m.initialDiscoveryDone {
-		apiGroup, didAggregatedDiscovery, err := m.findAPIGroupByNameAndMaybeAggregatedDiscoveryLocked(ctx, groupName)
+		apiGroup, didAggregatedDiscovery, err := m.findAPIGroupByNameAndMaybeAggregatedDiscoveryLocked(groupName)
 		if err != nil {
 			return err
 		}
@@ -219,7 +208,7 @@ func (m *mapper) addKnownGroupAndReload(ctx context.Context, groupName string, v
 	// the m.apiGroups and m.knownGroups caches.
 	// If this happens, in the next call the group will be added back to apiGroups
 	// and only the existing versions will be loaded in knownGroups.
-	groupVersionResources, err := m.fetchGroupVersionResourcesLocked(ctx, groupName, versions...)
+	groupVersionResources, err := m.fetchGroupVersionResourcesLocked(groupName, versions...)
 	if err != nil {
 		return fmt.Errorf("failed to get API group resources: %w", err)
 	}
@@ -280,12 +269,12 @@ func (m *mapper) addGroupVersionResourcesToCacheAndReloadLocked(gvr map[schema.G
 		updatedGroupResources = append(updatedGroupResources, agr)
 	}
 
-	m.mapper = restmapper.NewDiscoveryRESTMapperWithContext(updatedGroupResources)
+	m.mapper = restmapper.NewDiscoveryRESTMapper(updatedGroupResources)
 }
 
 // findAPIGroupByNameAndMaybeAggregatedDiscoveryLocked tries to find the passed apiGroup.
 // If the server supports aggregated discovery, it will always perform that.
-func (m *mapper) findAPIGroupByNameAndMaybeAggregatedDiscoveryLocked(ctx context.Context, groupName string) (_ *metav1.APIGroup, didAggregatedDiscovery bool, _ error) {
+func (m *mapper) findAPIGroupByNameAndMaybeAggregatedDiscoveryLocked(groupName string) (_ *metav1.APIGroup, didAggregatedDiscovery bool, _ error) {
 	// Looking in the cache first
 	group, ok := m.apiGroups[groupName]
 	if ok {
@@ -293,7 +282,7 @@ func (m *mapper) findAPIGroupByNameAndMaybeAggregatedDiscoveryLocked(ctx context
 	}
 
 	// Update the cache if nothing was found.
-	apiGroups, maybeResources, _, err := m.client.GroupsAndMaybeResourcesWithContext(ctx)
+	apiGroups, maybeResources, _, err := m.client.GroupsAndMaybeResources()
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to get server groups: %w", err)
 	}
@@ -319,14 +308,14 @@ func (m *mapper) findAPIGroupByNameAndMaybeAggregatedDiscoveryLocked(ctx context
 
 // fetchGroupVersionResourcesLocked fetches the resources for the specified group and its versions.
 // This method might modify the cache so it needs to be called under the lock.
-func (m *mapper) fetchGroupVersionResourcesLocked(ctx context.Context, groupName string, versions ...string) (map[schema.GroupVersion]*metav1.APIResourceList, error) {
+func (m *mapper) fetchGroupVersionResourcesLocked(groupName string, versions ...string) (map[schema.GroupVersion]*metav1.APIResourceList, error) {
 	groupVersionResources := make(map[schema.GroupVersion]*metav1.APIResourceList)
 	failedGroups := make(map[schema.GroupVersion]error)
 
 	for _, version := range versions {
 		groupVersion := schema.GroupVersion{Group: groupName, Version: version}
 
-		apiResourceList, err := m.client.ServerResourcesForGroupVersionWithContext(ctx, groupVersion.String())
+		apiResourceList, err := m.client.ServerResourcesForGroupVersion(groupVersion.String())
 		if apierrors.IsNotFound(err) {
 			// If the version is not found, we remove the group from the cache
 			// so it gets refreshed on the next call.

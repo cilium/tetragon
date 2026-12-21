@@ -28,6 +28,7 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/prometheus/client_golang/prometheus"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -332,7 +333,7 @@ func writeTargetFor(obj any, scheme *runtime.Scheme) (gvkAndRepresentation, type
 		if err != nil {
 			return gvkAndRepresentation{}, types.NamespacedName{}, nil, nil, fmt.Errorf("failed to get GVK for object %T: %w", obj, err)
 		}
-		return gvkAndRepresentation{gvk: gvk, representation: representationIDForObj(t)},
+		return gvkAndRepresentation{gvk: gvk, representation: representationIDTyped},
 			ObjectKeyFromObject(t),
 			t,
 			func() (string, error) { return t.GetResourceVersion(), nil },
@@ -484,7 +485,7 @@ func (c *consistentClient) Scheme() *runtime.Scheme {
 	return c.upstream.Scheme()
 }
 
-func (c *consistentClient) RESTMapper() apiutil.RESTMapper {
+func (c *consistentClient) RESTMapper() meta.RESTMapper {
 	return c.upstream.RESTMapper()
 }
 
@@ -492,8 +493,8 @@ func (c *consistentClient) GroupVersionKindFor(obj runtime.Object) (schema.Group
 	return c.upstream.GroupVersionKindFor(obj)
 }
 
-func (c *consistentClient) IsObjectNamespaced(ctx context.Context, obj runtime.Object) (bool, error) {
-	return c.upstream.IsObjectNamespaced(ctx, obj)
+func (c *consistentClient) IsObjectNamespaced(obj runtime.Object) (bool, error) {
+	return c.upstream.IsObjectNamespaced(obj)
 }
 
 func (c *consistentClient) SubResource(subResource string) SubResourceClient {

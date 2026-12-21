@@ -89,7 +89,8 @@ func (r *Response) Complete(req Request) error {
 	if err != nil {
 		return err
 	}
-	r.PatchType = new(admissionv1.PatchTypeJSONPatch)
+	patchType := admissionv1.PatchTypeJSONPatch
+	r.PatchType = &patchType
 
 	return nil
 }
@@ -155,7 +156,7 @@ func (wh *Webhook) WithRecoverPanic(recoverPanic bool) *Webhook {
 func (wh *Webhook) Handle(ctx context.Context, req Request) (response Response) {
 	defer func() {
 		if r := recover(); r != nil {
-			admissionmetrics.WebhookPanics.Inc()
+			admissionmetrics.WebhookPanics.WithLabelValues().Inc()
 
 			if wh.RecoverPanic == nil || *wh.RecoverPanic {
 				for _, fn := range utilruntime.PanicHandlers {
