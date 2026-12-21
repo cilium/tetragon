@@ -64,6 +64,11 @@ func FindAllMaps() ([]bpf.ExtendedMapInfo, error) {
 		}
 
 		m, err := ebpf.NewMapFromID(mapID)
+		if errors.Is(err, syscall.ENOENT) {
+			// Potential race between enumerating ID and opening it,
+			// ignore if it was removed
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("failed to retrieve map from ID: %w", err)
 		}
