@@ -103,6 +103,13 @@ func init() {
 			return fmt.Sprintf("%s %s/%s", us.Path, us.Provider, us.Name), us.Selectors
 		})
 	})
+	feats.RegisterHookFeatureRule(sectionUsdts, feats.HookFeatureRule{
+		Desc: "string argument",
+		Match: func(spec any) bool {
+			return anyArg(isUserStringArg, spec.(*v1alpha1.UsdtSpec).Args)
+		},
+		Feats: []bpf.FeatureProbe{bpf.CopyFromUserStrFeature},
+	})
 }
 
 func genericUsdtTableGet(id idtable.EntryID) (*genericUsdt, error) {
@@ -552,8 +559,11 @@ func addUsdt(spec *v1alpha1.UsdtSpec, in *addUsdtIn, ids []idtable.EntryID, has 
 			}
 
 			if argType == gt.GenericStringType {
-				if !bpf.HasKfunc("bpf_copy_from_user_str") {
-					return ids, fmt.Errorf("can't preload string for argument %d", cfgIdx)
+				// The string arguments without resolve are validated by
+				// the "string argument" hook feature rule.
+				if arg.Resolve != "" && !bpf.CopyFromUserStrFeature.Fn() {
+					return ids, fmt.Errorf("can't preload string for argument %d: missing kernel support for required bpf features: %s",
+						cfgIdx, bpf.CopyFromUserStrFeature.Name)
 				}
 
 				preloadArgsCounter++

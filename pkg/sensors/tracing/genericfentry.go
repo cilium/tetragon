@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/idtable"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 	"github.com/cilium/tetragon/pkg/sensors"
@@ -37,6 +38,21 @@ func init() {
 		return feats.HooksOf(spec.Fentries, func(fe *v1alpha1.KProbeSpec) (string, []v1alpha1.KProbeSelector) {
 			return fe.Call, fe.Selectors
 		})
+	})
+	registerKprobeHookFeatureRules(sectionFentries)
+	feats.RegisterHookFeatureRule(sectionFentries, feats.HookFeatureRule{
+		Desc:  "fentry",
+		Feats: []bpf.FeatureProbe{bpf.FentryFeature},
+	})
+	// The fexit program reads the return value with bpf_get_func_ret, so
+	// it fails to load without it.
+	feats.RegisterHookFeatureRule(sectionFentries, feats.HookFeatureRule{
+		Desc: "return probe (return: true or a returnCopy argument)",
+		Match: func(spec any) bool {
+			fe := spec.(*v1alpha1.KProbeSpec)
+			return fe.Return || anyArg(func(arg *v1alpha1.KProbeArg) bool { return arg.ReturnCopy }, fe.Args, fe.Data)
+		},
+		Feats: []bpf.FeatureProbe{bpf.GetFuncRetFeature},
 	})
 }
 

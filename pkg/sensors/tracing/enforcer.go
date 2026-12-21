@@ -22,6 +22,7 @@ import (
 	"github.com/cilium/tetragon/pkg/sensors"
 	"github.com/cilium/tetragon/pkg/sensors/program"
 	"github.com/cilium/tetragon/pkg/tracingpolicy"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 )
 
 type enforcerHandler struct {
@@ -44,9 +45,109 @@ var (
 	gEnforcerPolicy = newEnforcerPolicy()
 )
 
+// sectionEnforcers is the section of the policy spec with the enforcers, see
+// RegisterPolicyHooks.
+const sectionEnforcers = "enforcers"
+
+// enforcerHook is the spec of the enforcer hooks passed to their feature
+// rules, which also depend on the lists and the options of the policy.
+type enforcerHook struct {
+	hasSyscall     bool
+	hasSecurity    bool
+	overrideMethod OverrideMethod
+}
+
+// usesFmodRet returns true if the enforcer uses fmod_ret, see
+// createEnforcerSensor: security_ functions can't use override return.
+func (h *enforcerHook) usesFmodRet() bool {
+	return h.hasSecurity || h.overrideMethod == OverrideMethodFmodRet
+}
+
 func init() {
 	sensors.RegisterProbeType("enforcer", gEnforcerPolicy)
 	sensors.RegisterPolicyHandlerAtInit("enforcer", gEnforcerPolicy)
+
+	feats.RegisterPolicyHooks(sectionEnforcers, func(spec *v1alpha1.TracingPolicySpec) []feats.PolicyHook {
+		// invalid options are reported by the enforcer policy handler
+		overrideMethod := OverrideMethodDefault
+		if opts, err := getSpecOptions(spec.Options); err == nil {
+			overrideMethod = opts.OverrideMethod
+		}
+		hooks := make([]feats.PolicyHook, 0, len(spec.Enforcers))
+		for i := range spec.Enforcers {
+			hook := &enforcerHook{overrideMethod: overrideMethod}
+			hook.hasSyscall, hook.hasSecurity = enforcerCallKinds(spec.Enforcers[i].Calls, spec.Lists)
+			hooks = append(hooks, feats.PolicyHook{
+				Index: i,
+				Name:  strings.Join(spec.Enforcers[i].Calls, ","),
+				Spec:  hook,
+			})
+		}
+		return hooks
+	})
+	feats.RegisterHookFeatureRule(sectionEnforcers, feats.HookFeatureRule{
+		Desc:  "enforcer",
+		Feats: []bpf.FeatureProbe{bpf.SignalHelperFeature},
+	})
+	// By default, override return is used if available, fmod_ret
+	// otherwise.
+	feats.RegisterHookFeatureRule(sectionEnforcers, feats.HookFeatureRule{
+		Desc: "enforcer with the default override method",
+		Match: func(spec any) bool {
+			h := spec.(*enforcerHook)
+			return !h.usesFmodRet() && h.overrideMethod == OverrideMethodDefault
+		},
+		Feats: []bpf.FeatureProbe{feats.AnyFeature(bpf.OverrideReturnFeature, bpf.FmodRetSyscallFeature)},
+	})
+	feats.RegisterHookFeatureRule(sectionEnforcers, feats.HookFeatureRule{
+		Desc: "enforcer with the override-return method",
+		Match: func(spec any) bool {
+			h := spec.(*enforcerHook)
+			return !h.usesFmodRet() && h.overrideMethod == OverrideMethodReturn
+		},
+		Feats: []bpf.FeatureProbe{bpf.OverrideReturnFeature},
+	})
+	feats.RegisterHookFeatureRule(sectionEnforcers, feats.HookFeatureRule{
+		Desc:  "enforcer with the fmod-ret method or on security_ functions",
+		Match: func(spec any) bool { return spec.(*enforcerHook).usesFmodRet() },
+		Feats: []bpf.FeatureProbe{bpf.FmodRetFeature},
+	})
+	feats.RegisterHookFeatureRule(sectionEnforcers, feats.HookFeatureRule{
+		Desc: "enforcer with the fmod-ret method or on security_ functions, on syscalls",
+		Match: func(spec any) bool {
+			h := spec.(*enforcerHook)
+			return h.usesFmodRet() && h.hasSyscall
+		},
+		Feats: []bpf.FeatureProbe{bpf.FmodRetSyscallFeature},
+	})
+}
+
+// enforcerCallKinds returns whether the calls of an enforcer, which can be
+// lists, have syscalls and security_ functions, like createEnforcerSensor.
+// The calls that are neither are reported by createEnforcerSensor.
+func enforcerCallKinds(calls []string, lists []v1alpha1.ListSpec) (hasSyscall, hasSecurity bool) {
+	for _, call := range calls {
+		syms := []string{call}
+		if isL, list := isList(call, lists); isL {
+			if list == nil {
+				continue
+			}
+			if list.Type == "syscalls" {
+				hasSyscall = true
+				continue
+			}
+			syms = list.Values
+		}
+		for _, sym := range syms {
+			switch {
+			case arch.HasSyscallPrefix(sym), strings.HasPrefix(sym, "sys_"):
+				hasSyscall = true
+			case strings.HasPrefix(sym, "security_"):
+				hasSecurity = true
+			}
+		}
+	}
+	return hasSyscall, hasSecurity
 }
 
 func enforcerMaps(load *program.Program) []*program.Map {
@@ -159,29 +260,18 @@ func (kp *enforcerPolicy) LoadProbe(args sensors.LoadProbeArgs) error {
 	return fmt.Errorf("enforcer loader: unknown label: %s", args.Load.Label)
 }
 
-// select proper override method based on configuration and spec options
-func selectOverrideMethod(overrideMethod OverrideMethod, hasSyscall bool) (OverrideMethod, error) {
-	switch overrideMethod {
-	case OverrideMethodDefault:
+// selectOverrideMethod selects the override method from the one of the spec
+// options. The bpf features each method requires are validated by the
+// enforcers hook feature rules.
+func selectOverrideMethod(overrideMethod OverrideMethod) OverrideMethod {
+	if overrideMethod == OverrideMethodDefault {
 		// by default, first try OverrideReturn and if this does not work try fmod_ret
 		if bpf.HasOverrideHelper() {
-			overrideMethod = OverrideMethodReturn
-		} else if bpf.HasModifyReturnSyscall() {
-			overrideMethod = OverrideMethodFmodRet
-		} else {
-			return OverrideMethodInvalid, errors.New("no override helper or mod_ret support: cannot load enforcer")
+			return OverrideMethodReturn
 		}
-	case OverrideMethodReturn:
-		if !bpf.HasOverrideHelper() {
-			return OverrideMethodInvalid, errors.New("option override return set, but it is not supported")
-		}
-	case OverrideMethodFmodRet:
-		if !bpf.HasModifyReturn() || (hasSyscall && !bpf.HasModifyReturnSyscall()) {
-			return OverrideMethodInvalid, errors.New("option fmod_ret set, but it is not supported")
-		}
+		return OverrideMethodFmodRet
 	}
-
-	return overrideMethod, nil
+	return overrideMethod
 }
 
 func (kp *enforcerPolicy) createEnforcerSensor(
@@ -198,10 +288,7 @@ func (kp *enforcerPolicy) createEnforcerSensor(
 
 	enforcer := enforcers[0]
 
-	var (
-		hasSyscall  bool
-		hasSecurity bool
-	)
+	var hasSecurity bool
 
 	kh := &enforcerHandler{}
 	for _, call := range enforcer.Calls {
@@ -216,7 +303,6 @@ func (kp *enforcerPolicy) createEnforcerSensor(
 				if err != nil {
 					return nil, err
 				}
-				hasSyscall = true
 				// we know that this is a list of syscalls, so no need to check them
 				kh.syscallsSyms = append(kh.syscallsSyms, syms...)
 				continue
@@ -230,18 +316,17 @@ func (kp *enforcerPolicy) createEnforcerSensor(
 
 		// check and add the rest of the symbols
 		for _, sym := range symsToAdd {
-			if arch.HasSyscallPrefix(sym) {
-				hasSyscall = true
-			} else if strings.HasPrefix(sym, "sys_") {
-				hasSyscall = true
+			switch {
+			case arch.HasSyscallPrefix(sym):
+			case strings.HasPrefix(sym, "sys_"):
 				var err error
 				sym, err = arch.AddSyscallPrefix(sym)
 				if err != nil {
 					return nil, err
 				}
-			} else if strings.HasPrefix(sym, "security_") {
+			case strings.HasPrefix(sym, "security_"):
 				hasSecurity = true
-			} else {
+			default:
 				return nil, fmt.Errorf("enforcer sensor requires either syscall or security_ functions and symbol '%s' appears to be neither", sym)
 			}
 			kh.syscallsSyms = append(kh.syscallsSyms, sym)
@@ -255,10 +340,6 @@ func (kp *enforcerPolicy) createEnforcerSensor(
 	specOpts, err := getSpecOptions(opts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get spec options: %w", err)
-	}
-
-	if !bpf.HasSignalHelper() {
-		return nil, errors.New("enforcer sensor requires signal helper which is not available")
 	}
 
 	// select proper override method based on configuration and spec options
@@ -275,10 +356,7 @@ func (kp *enforcerPolicy) createEnforcerSensor(
 		logger.GetLogger().Info("enforcer: forcing fmod_ret (security_* call detected)")
 	}
 
-	overrideMethod, err = selectOverrideMethod(overrideMethod, hasSyscall)
-	if err != nil {
-		return nil, err
-	}
+	overrideMethod = selectOverrideMethod(overrideMethod)
 
 	switch overrideMethod {
 	case OverrideMethodReturn:

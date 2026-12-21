@@ -65,6 +65,13 @@ func init() {
 			return lsm.Hook, lsm.Selectors
 		})
 	})
+	feats.RegisterHookFeatureRule(sectionLsmHooks, feats.HookFeatureRule{
+		Desc:  "lsm hook",
+		Feats: []bpf.FeatureProbe{bpf.LsmFeature, feats.LargeProgsEnabledFeature},
+	})
+	feats.RegisterHookFeatureRule(sectionLsmHooks, resolveHookFeatureRule(func(lsm *v1alpha1.LsmHookSpec) [][]v1alpha1.KProbeArg {
+		return [][]v1alpha1.KProbeArg{lsm.Args}
+	}))
 }
 
 var (
@@ -346,9 +353,6 @@ func addLsm(f *v1alpha1.LsmHookSpec, instance InstanceID, in *addLsmIn) (id idta
 		argType := gt.GenericTypeFromString(a.Type)
 
 		if a.Resolve != "" && j < api.EventConfigMaxArgs {
-			if !bpf.HasProgramLargeSize() {
-				return errFn(errors.New("error: Resolve flag can't be used for your kernel version. Please update to version 5.4 or higher or disable Resolve flag"))
-			}
 			lastBTFType, btfArg, err := resolveBTFArg(lsmHookBTFName(f.Hook), &a, false)
 			if err != nil {
 				return errFn(fmt.Errorf("error on hook %q for index %d : %w", f.Hook, a.Index, err))
@@ -444,11 +448,6 @@ func createGenericLsmSensor(
 	var maps []*program.Map
 	var ids []idtable.EntryID
 	var selMaps *selectors.KernelSelectorMaps
-
-	if !bpf.HasLSMPrograms() || !config.EnableLargeProgs() {
-		return nil, errors.New("does you kernel support the bpf LSM? You can enable LSM BPF by modifying" +
-			"the GRUB configuration /etc/default/grub with GRUB_CMDLINE_LINUX=\"lsm=bpf\"")
-	}
 
 	lsmHooks := spec.LsmHooks
 
