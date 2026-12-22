@@ -24,6 +24,8 @@ import (
 	"github.com/cilium/ebpf"
 	lru "github.com/hashicorp/golang-lru/v2"
 
+	"github.com/cilium/tetragon/pkg/selectors/feats"
+
 	"github.com/cilium/tetragon/pkg/celbpf"
 	"github.com/cilium/tetragon/pkg/cgtracker"
 
@@ -162,12 +164,37 @@ func (g *genericUprobe) LogAttrs(level slog.Level, msg string, attrs ...slog.Att
 	logger.GetLogger().LogAttrs(context.Background(), level, msg, attrs...)
 }
 
+// sectionUprobes is the section of the policy spec with the uprobes, see
+// RegisterPolicyHooks.
+const sectionUprobes = "uprobes"
+
 func init() {
 	uprobe := &observerUprobeSensor{
 		name: "uprobe sensor",
 	}
 	sensors.RegisterProbeType("generic_uprobe", uprobe)
 	observer.RegisterEventHandlerAtInit(ops.MSG_OP_GENERIC_UPROBE, handleGenericUprobe)
+
+	feats.RegisterPolicyHooks(sectionUprobes, func(spec *v1alpha1.TracingPolicySpec) []feats.PolicyHook {
+		return feats.HooksOf(spec.UProbes, func(up *v1alpha1.UProbeSpec) (string, []v1alpha1.KProbeSelector) {
+			name := up.Path
+			if len(up.Symbols) > 0 {
+				name += " " + strings.Join(up.Symbols, ",")
+			}
+			return name, up.Selectors
+		})
+	})
+	// see setUprobeFeatures
+	feats.RegisterFeatureRule(sectionUprobes, feats.FeatureRule{
+		Desc:  "Override, return Override or Set action on a uprobe",
+		Match: feats.AnyOf(selectors.HasOverride, selectors.HasReturnOverride, selectors.HasSet),
+		Feats: []bpf.FeatureProbe{bpf.UprobeRegsChangeFeature},
+	})
+	feats.RegisterFeatureRule(sectionUprobes, feats.FeatureRule{
+		Desc:  "Override action with sopath on a uprobe",
+		Match: feats.AllOf(selectors.HasOverride, selectors.HasSODynamic),
+		Feats: append([]bpf.FeatureProbe{bpf.ProbeWriteUserFeature}, bpf.IterTaskVMANewFeature),
+	})
 }
 
 func genericUprobeTableGet(id idtable.EntryID) (*genericUprobe, error) {
@@ -650,7 +677,7 @@ func validateUprobeSpec(spec *v1alpha1.UProbeSpec, state *uprobeConfigState) err
 		return fmt.Errorf("uprobe Override action needs exactly one of either argNewSymbol, argNewOffset or argNewAddr defined; %d found", numArgNewArgs)
 	}
 	state.overrideSymbol = numArgNewArgs == 1
-	if state.overrideSymbol && !IsSODynamic(spec.Selectors) && len(spec.Symbols) > 1 {
+	if state.overrideSymbol && !selectors.HasSODynamic(spec.Selectors) && len(spec.Symbols) > 1 {
 		return errors.New("only a single uprobe symbol can be redirected")
 	}
 
@@ -710,34 +737,16 @@ func validateUprobeSpec(spec *v1alpha1.UProbeSpec, state *uprobeConfigState) err
 	return nil
 }
 
-func validateUprobeFeatures(spec *v1alpha1.UProbeSpec, has *uprobeHas) error {
-	for _, selector := range spec.Selectors {
-		for _, action := range selector.MatchReturnActions {
-			if strings.EqualFold(action.Action, "Override") {
-				if !bpf.HasUprobeRegsChange() {
-					return errors.New("can't use return override action, no kernel support")
-				}
-				has.returnOverride = true
-			}
-		}
+// setUprobeFeatures records in has which optional features the uprobe
+// selectors use. The bpf features they require are validated by
+// SelectorsObj.Validate.
+func setUprobeFeatures(spec *v1alpha1.UProbeSpec, has *uprobeHas) {
+	if selectors.HasReturnOverride(spec.Selectors) {
+		has.returnOverride = true
 	}
-	if selectors.HasOverride(spec.Selectors) {
-		if !bpf.HasUprobeRegsChange() {
-			return errors.New("can't use override regs action, no kernel support")
-		}
-		if IsSODynamic(spec.Selectors) && (!bpf.HasProbeWriteUserHelper() || !bpf.HasKfunc("bpf_iter_task_vma_new")) {
-			return errors.New("can't use override sopath option, no kernel support")
-		}
+	if selectors.HasOverride(spec.Selectors) || selectors.HasSet(spec.Selectors) {
 		has.sleepableOffload = true
 	}
-
-	if selectors.HasSet(spec.Selectors) {
-		if !bpf.HasUprobeRegsChange() {
-			return errors.New("can't use set action, no kernel support")
-		}
-		has.sleepableOffload = true
-	}
-	return nil
 }
 
 // computeOverrideTargets returns, keyed by selector index, the instruction
@@ -1095,10 +1104,7 @@ func createGenericUprobeSensor(
 
 	var selectorStatsBase uint32
 	for cfgIdx, uprobe := range spec.UProbes {
-		if err = validateSubStringSelectorFeatures(uprobe.Selectors); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
-		}
-		if err = validateSignalActions(uprobe.Selectors); err != nil {
+		if err = feats.ParseSelectorsObj(sectionUprobes, &uprobe, uprobe.Selectors).Validate(); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 		if err = validateReturnArgsActions(uprobe.Selectors); err != nil {
@@ -1570,9 +1576,7 @@ func addUprobe(spec *v1alpha1.UProbeSpec, entryFile *os.File, ids []idtable.Entr
 		return ids, err
 	}
 
-	if err := validateUprobeFeatures(spec, has); err != nil {
-		return ids, err
-	}
+	setUprobeFeatures(spec, has)
 
 	if err := initUprobeSelectors(spec, in, &state, f, len(ids), has); err != nil {
 		return ids, err

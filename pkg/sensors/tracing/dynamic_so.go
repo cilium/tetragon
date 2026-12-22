@@ -86,7 +86,7 @@ func ValidateSODynamicMultiUprobeConsistency(uprobes []v1alpha1.UProbeSpec) erro
 	numSoOverride := 0
 	for _, curr := range uprobes {
 		for _, s := range curr.Selectors {
-			if slices.ContainsFunc(s.MatchActions, isSODynamicAction) {
+			if slices.ContainsFunc(s.MatchActions, selectors.HasSODynamicAction) {
 				numSoOverride++
 			}
 		}
@@ -100,7 +100,7 @@ func ValidateSODynamicMultiUprobeConsistency(uprobes []v1alpha1.UProbeSpec) erro
 func ValidateSODynamic(uprobe *v1alpha1.UProbeSpec) error {
 	for _, s := range uprobe.Selectors {
 		for _, action := range s.MatchActions {
-			if !isSODynamicAction(action) {
+			if !selectors.HasSODynamicAction(action) {
 				continue
 			}
 
@@ -116,24 +116,6 @@ func ValidateSODynamic(uprobe *v1alpha1.UProbeSpec) error {
 		}
 	}
 	return nil
-}
-
-func isSODynamicAction(action v1alpha1.ActionSelector) bool {
-	if action.Action == "Override" &&
-		action.SoPath != "" &&
-		(action.ArgNewSymbol != "" || action.ArgNewAddr != 0 || action.ArgNewOffset != 0) {
-		return true
-	}
-	return false
-}
-
-func IsSODynamic(selectors []v1alpha1.KProbeSelector) bool {
-	for _, s := range selectors {
-		if slices.ContainsFunc(s.MatchActions, isSODynamicAction) {
-			return true
-		}
-	}
-	return false
 }
 
 func (dynOv *DynamicOverride) Init(act *v1alpha1.ActionSelector, binary string) error {

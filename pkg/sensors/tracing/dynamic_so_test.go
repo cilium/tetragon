@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	selectors2 "github.com/cilium/tetragon/pkg/selectors"
+
 	"github.com/cilium/tetragon/pkg/api/processapi"
 	"github.com/cilium/tetragon/pkg/elf"
 	"github.com/cilium/tetragon/pkg/elf/ldso"
@@ -59,17 +61,17 @@ func TestDynamicSOIsSODynamic(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, isSODynamicAction(tt.action))
+			require.Equal(t, tt.want, selectors2.HasSODynamicAction(tt.action))
 
 			selectors := []v1alpha1.KProbeSelector{
 				{MatchActions: []v1alpha1.ActionSelector{{Action: "Post"}}},
 				{MatchActions: []v1alpha1.ActionSelector{{Action: "Post"}, tt.action}},
 			}
-			require.Equal(t, tt.want, IsSODynamic(selectors))
+			require.Equal(t, tt.want, selectors2.HasSODynamic(selectors))
 		})
 	}
 
-	require.False(t, IsSODynamic(nil))
+	require.False(t, selectors2.HasSODynamic(nil))
 }
 
 func TestDynamicSOValidate(t *testing.T) {
