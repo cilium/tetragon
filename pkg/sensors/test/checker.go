@@ -4,6 +4,7 @@
 package test
 
 import (
+	"context"
 	"log/slog"
 	"os/exec"
 	"runtime"
@@ -48,8 +49,13 @@ type TestEventChecker struct {
 
 // TestCheckerMarkEnd executes the necessary operations to mark the end of event stream on all CPUs
 func TestCheckerMarkEnd(t *testing.T) {
+	TestCheckerMarkEndContext(t, context.Background())
+}
+
+// TestCheckerMarkEndContext emits completion markers within the context.
+func TestCheckerMarkEndContext(t *testing.T, ctx context.Context) {
 	testBin := testutils.RepoRootPath("contrib/tester-progs/trigger-test-events")
-	testCmd := exec.Command(testBin)
+	testCmd := exec.CommandContext(ctx, testBin)
 	err := testCmd.Run()
 	if err != nil {
 		t.Fatalf("error executing command: %v", err)

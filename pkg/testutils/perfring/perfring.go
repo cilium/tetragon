@@ -69,6 +69,10 @@ func loopEvents(events []observer.Event, eventFn EventFn, complChecker *testsens
 // If the test sensor is loaded, users can use TestCheckerMarkEnd to generate
 // the appropriate MsgTestEventUnix.
 func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted *sync.WaitGroup) {
+	processEvents(t, ctx, eventFn, wgStarted.Done)
+}
+
+func processEvents(t *testing.T, ctx context.Context, eventFn EventFn, readersReady func()) {
 	pinOpts := ebpf.LoadPinOptions{}
 	config := bpf.DefaultPerfEventConfig()
 
@@ -160,7 +164,7 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 		})
 	}
 
-	wgStarted.Done()
+	readersReady()
 
 	readersRemaining := 1
 	if useBPFRingBuffer {
@@ -213,6 +217,18 @@ func RunTest(t *testing.T, ctx context.Context, selfOperations func(), eventFn E
 	}()
 	defer wgDone.Done()
 	ProcessEvents(t, ctx, eventFn, &wgStarted)
+}
+
+// RunTestSync runs operations and emits completion markers after starting the
+// readers and before processing their queued events. Use it for bounded
+// operations that produce only a small number of events.
+func RunTestSync(t *testing.T, ctx context.Context, operations func(), eventFn EventFn) {
+	t.Helper()
+
+	processEvents(t, ctx, eventFn, func() {
+		operations()
+		testsensor.TestCheckerMarkEndContext(t, ctx)
+	})
 }
 
 func FilterTestMessages(n notify.Message) bool {
