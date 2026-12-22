@@ -958,17 +958,41 @@ fails to load the policy.
 If `btfTypeModule` is omitted, Tetragon searches the main kernel BTF first. For
 hooks that belong to a loaded module, Tetragon also tries that hook's module BTF.
 
+#### Type casts
+
+A `resolve` path can contain `as(type)` casts. A cast reinterprets the location
+reached so far as `type`, and resolution continues from that type. For example,
+one might want to access a value at a known offset that is behind a `void *`
+pointer.
+
+```yaml
+args:
+- index: 1
+  type: "uint32"
+  btfType: "mystruct"
+  resolve: "subvoid.as(uint32 *)[1]"
+```
+
+This reads `subvoid` as a `uint32 *` and reports the second `uint32` it points
+to. See [Path syntax](#path-syntax) for the types a cast can name.
+
 #### Path syntax
 
 This section defines `resolve` paths. The grammar uses EBNF:
-`{ x }` repeats `x` zero or more times, and `|` separates alternatives.
+`{ x }` repeats `x` zero or more times, `[ x ]` makes `x` optional, and `|`
+separates alternatives.
 
 ```text
-path       = first-step { "." step } ;
+path       = ( first-step { "." step } [ "." cast ] ) | cast ;
 first-step = step | index { index } ;
-step       = field { index } ;
+step       = field { index }
+           | cast index { index }
+           | cast "." field { index } ;
 field      = identifier ;
 index      = "[" uint32 "]" ;
+cast       = "as(" type ")" ;
+
+type       = primitive { "*" | "[" uint32 "]" } ;
 ```
 
 A `field` is a member name as written in the C definition of the struct or
@@ -977,7 +1001,29 @@ union reached so far. A `.` also follows pointers, like `->` in C, so
 with an index when the argument itself points to an array, e.g. `[1]` on the
 `int *fildes` argument of `do_pipe2`.
 
-A path can have at most 10 fields and indexes.
+`primitive` is one of the following names:
+
+| Names                              | Type                              |
+|------------------------------------|-----------------------------------|
+| `bool`                             | 1-byte boolean                    |
+| `char`                             | 1-byte character                  |
+| `int8`, `sint8`                    | 1-byte signed integer             |
+| `uint8`                            | 1-byte unsigned integer           |
+| `int16`, `sint16`                  | 2-byte signed integer             |
+| `uint16`                           | 2-byte unsigned integer           |
+| `int`, `int32`, `sint32`           | 4-byte signed integer             |
+| `uint32`                           | 4-byte unsigned integer           |
+| `long`, `int64`, `sint64`          | 8-byte signed integer             |
+| `ulong`, `uint64`, `size_t`        | 8-byte unsigned integer           |
+
+The `*` and `[N]` modifiers apply from left to right: `char *[4]` is an array
+of four `char *`, and `char[4] *` is a pointer to an array of four `char`.
+Consecutive array sizes list the outermost dimension first, so `uint8[2][3]` is
+an array of two `uint8[3]`.
+
+A path can have at most 10 fields and indexes. Casts don't count. A pointer to a
+pointer counts as if the path had a `[0]` for each extra level, e.g. `ptr.field`
+on a `struct foo **ptr` field counts as `ptr[0].field`.
 
 ## Data
 

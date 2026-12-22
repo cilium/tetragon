@@ -669,6 +669,42 @@ func TestParseArrayIdxStr(t *testing.T) {
 	}
 }
 
+func TestResolveBTFPathOffsetOverflow(t *testing.T) {
+	u64 := &btf.Int{Name: "u64", Size: 8}
+	root := &btf.Struct{
+		Name: "root",
+		Size: 16,
+		Members: []btf.Member{
+			{Name: "ptr", Type: &btf.Pointer{Target: u64}},
+			{Name: "func_ptr", Type: &btf.Pointer{Target: &btf.FuncProto{Return: &btf.Void{}}}, Offset: btf.Bits(64)},
+		},
+	}
+
+	tests := map[string]struct {
+		path    []string
+		wantErr bool
+	}{
+		// 8 * (2^29 - 1) still fits in the 32-bit offset.
+		"largest offset": {path: []string{"ptr", "[536870911]"}},
+		// 8 * 2^29 = 2^32 would wrap to offset 0.
+		"offset overflow": {path: []string{"ptr", "[536870912]"}, wantErr: true},
+		// A function has no size to step by.
+		"unsized element": {path: []string{"func_ptr", "[1]"}, wantErr: true},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var btfArgs [api.MaxBTFArgDepth]api.ConfigBTFArg
+			_, err := ResolveBTFPath(&btfArgs, root, tt.path)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestResolveBTFPathNestedPointers(t *testing.T) {
 	target := &btf.Struct{
 		Name: "target",
@@ -791,6 +827,153 @@ func TestResolveBTFPathNestedPointers(t *testing.T) {
 			require.NotNil(t, ty)
 			assert.Equal(t, "int", (*ty).TypeName())
 			assert.Equal(t, wantArgs, btfArgs)
+		})
+	}
+}
+
+func TestParseBTFTypeCast(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		wantErr  bool
+		wantCast bool
+	}{
+		{
+			name:     "Valid cast - char pointer",
+			input:    "as(char*)",
+			wantCast: true,
+		},
+		{
+			name:     "Valid cast - pointer to char array",
+			input:    "as(char*[64])",
+			wantCast: true,
+		},
+		{
+			name:  "Not a cast",
+			input: "field",
+		},
+		{
+			name:    "Invalid format - trailing token",
+			input:   "as(char*)junk",
+			wantErr: true,
+		},
+		{
+			name:    "Invalid type name",
+			input:   "as(-_char*)",
+			wantErr: true,
+		},
+		{
+			name:    "Invalid format - legacy cast",
+			input:   "(char*)",
+			wantErr: true,
+		},
+		{
+			name:    "Invalid format - unclosed cast",
+			input:   "as(char*",
+			wantErr: true,
+		},
+		{
+			name:    "Invalid format - empty cast",
+			input:   "as()",
+			wantErr: true,
+		},
+		{
+			name:    "Invalid format - blank cast",
+			input:   "as( )",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, isCast, err := ParseBTFTypeCast(tt.input)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.wantCast, isCast)
+		})
+	}
+}
+
+func TestResolveBTFPathCasts(t *testing.T) {
+	root := &btf.Struct{
+		Name: "root",
+		Size: 16,
+		Members: []btf.Member{
+			{Name: "value", Type: &btf.Int{Name: "int", Size: 4, Encoding: btf.Signed}},
+			{Name: "payload", Type: &btf.Pointer{Target: &btf.Void{}}, Offset: btf.Bits(64)},
+		},
+	}
+
+	tests := []struct {
+		name     string
+		path     []string
+		wantType string
+		wantArgs []api.ConfigBTFArg
+	}{
+		{
+			// The index steps by sizeof(int32): 2 * 4 bytes.
+			name:     "pointer cast then index",
+			path:     []string{"payload", "as(int32 *)", "[2]"},
+			wantType: "int32",
+			wantArgs: []api.ConfigBTFArg{
+				{Offset: 8, IsPointer: 1, IsInitialized: 1},
+				{Offset: 8, IsPointer: 1, IsInitialized: 1},
+			},
+		},
+		{
+			// The elements are pointers here: 2 * 8 bytes.
+			name:     "pointer to pointer cast then index",
+			path:     []string{"payload", "as(int32 **)", "[2]"},
+			wantType: "int32",
+			wantArgs: []api.ConfigBTFArg{
+				{Offset: 8, IsPointer: 1, IsInitialized: 1},
+				{Offset: 16, IsPointer: 1, IsInitialized: 1},
+			},
+		},
+		{
+			// A trailing cast only changes the reported type.
+			name:     "terminal cast",
+			path:     []string{"value", "as(uint32)"},
+			wantType: "uint32",
+			wantArgs: []api.ConfigBTFArg{
+				{IsPointer: 1, IsInitialized: 1},
+			},
+		},
+		{
+			// A leading cast applies to the value itself.
+			name:     "leading cast then index",
+			path:     []string{"as(int32 **)", "[1]"},
+			wantType: "int32",
+			wantArgs: []api.ConfigBTFArg{
+				{Offset: 8, IsPointer: 1, IsInitialized: 1},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var btfArgs, wantArgs [api.MaxBTFArgDepth]api.ConfigBTFArg
+			copy(wantArgs[:], tt.wantArgs)
+
+			ty, err := ResolveBTFPath(&btfArgs, root, tt.path)
+			require.NoError(t, err)
+			require.NotNil(t, ty)
+			assert.Equal(t, tt.wantType, (*ty).TypeName())
+			assert.Equal(t, wantArgs, btfArgs)
+		})
+	}
+
+	for name, path := range map[string][]string{
+		"non-pointer leading cast": {"as(int32)", "[0]"},
+		"leading cast alone":       {"as(int32 *)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var btfArgs [api.MaxBTFArgDepth]api.ConfigBTFArg
+			_, err := ResolveBTFPath(&btfArgs, root, path)
+			require.Error(t, err)
 		})
 	}
 }
