@@ -739,20 +739,22 @@ func addTracingPolicy(ctx context.Context, file string) error {
 		return err
 	}
 
-	tp, err := tracingpolicy.FromFile(f)
+	tps, err := tracingpolicy.FromFileAll(f)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", f, err)
 	}
 
-	err = observer.GetSensorManager().AddTracingPolicy(ctx, tp)
-	if err != nil {
-		return err
-	}
+	for _, tp := range tps {
+		err = observer.GetSensorManager().AddTracingPolicy(ctx, tp)
+		if err != nil {
+			return fmt.Errorf("%s: %w", f, err)
+		}
 
-	logger.GetLogger().Info("Added TracingPolicy with success",
-		"TracingPolicy", file,
-		"metadata.namespace", tp.TpNamespace(),
-		"metadata.name", tp.TpName())
+		logger.GetLogger().Info("Added TracingPolicy with success",
+			"TracingPolicy", file,
+			"metadata.namespace", tp.TpNamespace(),
+			"metadata.name", tp.TpName())
+	}
 
 	return nil
 }
