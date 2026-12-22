@@ -141,6 +141,9 @@ spec:
 	hooks, err := feats.ParsePolicyFeatures(spec)
 	require.NoError(t, err)
 	require.Len(t, hooks, 2)
+	// the macros are expanded in place, and consumed
+	require.Len(t, spec.KProbes[0].Selectors[1].MatchArgs, 1)
+	require.Empty(t, spec.KProbes[0].Selectors[1].Macros)
 
 	names := func(feats []feats.Feature) []string {
 		var ret []string
@@ -166,6 +169,9 @@ spec:
 	require.Equal(t, "raw_syscalls/sys_enter", tracepoint.Name)
 	require.Empty(t, tracepoint.Selectors)
 
-	// macros are expanded on a copy
-	require.Empty(t, spec.KProbes[0].Selectors[1].MatchArgs)
+	// parsing the spec again gives the same features
+	again, err := feats.ParsePolicyFeatures(spec)
+	require.NoError(t, err)
+	require.Len(t, again, 2)
+	require.Equal(t, names(kp.Selectors[1]), names(again[0].Selectors[1]))
 }

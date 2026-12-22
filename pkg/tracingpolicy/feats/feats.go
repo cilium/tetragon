@@ -8,7 +8,8 @@
 //
 // The features are described by the rules registered in reg.go, for the
 // selectors of the hooks (see selector.go). The features of a policy are
-// listed with ParsePolicyFeatures (see policy.go).
+// listed with ParsePolicyFeatures (see policy.go), which also expands its
+// selector macros.
 package feats
 
 import (

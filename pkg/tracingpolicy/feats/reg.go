@@ -116,7 +116,9 @@ type PolicyHook struct {
 	Name string
 	// Spec is the spec of the hook, e.g. a *v1alpha1.KProbeSpec, passed to
 	// the FeatureRule.Hook filters.
-	Spec      any
+	Spec any
+	// Selectors are the selectors of the hook in the policy spec, not a
+	// copy: ParsePolicyFeatures expands their macros in place.
 	Selectors []v1alpha1.KProbeSelector
 }
 
