@@ -202,6 +202,87 @@ func TestStateAllPodsPolicyEntryWithoutCgroupMap(t *testing.T) {
 	require.Nil(t, dump.Cgroup)
 }
 
+// TestStateContainerCgroupIDReplacement checks that when the runtime hook reports a new cgroup id
+// for a known container (e.g., when the container is restored from a checkpoint),
+// the new id replaces the old one instead of accumulating in the policy maps.
+func TestStateContainerCgroupIDReplacement(t *testing.T) {
+	s, err := New(true)
+	if err != nil {
+		t.Skipf("failed to initialize policy filter state: %s", err)
+	}
+	defer s.Close()
+
+	// policy 2 matches all containers in ns1
+	err = s.AddPolicy(PolicyID(2), "ns1", &slimv1.LabelSelector{}, &slimv1.LabelSelector{}, nil)
+	require.NoError(t, err)
+	// policy 3 matches only the "main" container in ns1
+	err = s.AddPolicy(PolicyID(3), "ns1", &slimv1.LabelSelector{}, &slimv1.LabelSelector{
+		MatchLabels: map[string]string{"name": "main"},
+	}, nil)
+	require.NoError(t, err)
+
+	pod := PodID(uuid.New())
+	mainInfo := podhelpers.ContainerInfo{Name: "main", Repo: "repo1"}
+	sidecarInfo := podhelpers.ContainerInfo{Name: "sidecar", Repo: "repo2"}
+	err = s.AddPodContainer(pod, "ns1", nil, "main-id", CgroupID(6001), mainInfo)
+	require.NoError(t, err)
+	err = s.AddPodContainer(pod, "ns1", nil, "sidecar-id", CgroupID(6002), sidecarInfo)
+	require.NoError(t, err)
+	requirePfmEqualTo(t, s.pfMap, map[uint64][]uint64{
+		2:                 {6001, 6002},
+		3:                 {6001},
+		uint64(AllPodsID): {6001, 6002},
+	})
+
+	// same container id and cgroup id: nothing changes
+	err = s.AddPodContainer(pod, "ns1", nil, "main-id", CgroupID(6001), mainInfo)
+	require.NoError(t, err)
+	requirePfmEqualTo(t, s.pfMap, map[uint64][]uint64{
+		2:                 {6001, 6002},
+		3:                 {6001},
+		uint64(AllPodsID): {6001, 6002},
+	})
+
+	// the main container is restored twice, each time in a new cgroup
+	err = s.AddPodContainer(pod, "ns1", nil, "main-id", CgroupID(6003), mainInfo)
+	require.NoError(t, err)
+	err = s.AddPodContainer(pod, "ns1", nil, "main-id", CgroupID(6004), mainInfo)
+	require.NoError(t, err)
+	requirePfmEqualTo(t, s.pfMap, map[uint64][]uint64{
+		2:                 {6002, 6004},
+		3:                 {6004},
+		uint64(AllPodsID): {6002, 6004},
+	})
+
+	// the sidecar container is restored in a new cgroup
+	err = s.AddPodContainer(pod, "ns1", nil, "sidecar-id", CgroupID(6005), sidecarInfo)
+	require.NoError(t, err)
+	requirePfmEqualTo(t, s.pfMap, map[uint64][]uint64{
+		2:                 {6004, 6005},
+		3:                 {6004},
+		uint64(AllPodsID): {6004, 6005},
+	})
+
+	require.Len(t, s.pods, 1)
+	require.Len(t, s.pods[0].containers, 2)
+
+	err = s.DelPodContainer(pod, "main-id")
+	require.NoError(t, err)
+	requirePfmEqualTo(t, s.pfMap, map[uint64][]uint64{
+		2:                 {6005},
+		3:                 {},
+		uint64(AllPodsID): {6005},
+	})
+
+	err = s.DelPod(pod)
+	require.NoError(t, err)
+	requirePfmEqualTo(t, s.pfMap, map[uint64][]uint64{
+		2:                 {},
+		3:                 {},
+		uint64(AllPodsID): {},
+	})
+}
+
 func TestStateHostSelector(t *testing.T) {
 	s, err := New(true)
 	if err != nil {
