@@ -17,9 +17,41 @@ import (
 	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 )
 
+// policyWithHook returns a policy spec with a single hook in section, a copy
+// of spec, with sels as selectors.
+func policyWithHook(t *testing.T, section string, spec any, sels ...v1alpha1.KProbeSelector) *v1alpha1.TracingPolicySpec {
+	switch section {
+	case sectionKprobes, sectionFentries:
+		kp := *spec.(*v1alpha1.KProbeSpec)
+		kp.Selectors = sels
+		if section == sectionFentries {
+			return &v1alpha1.TracingPolicySpec{Fentries: []v1alpha1.KProbeSpec{kp}}
+		}
+		return &v1alpha1.TracingPolicySpec{KProbes: []v1alpha1.KProbeSpec{kp}}
+	case sectionTracepoints:
+		tp := *spec.(*v1alpha1.TracepointSpec)
+		tp.Selectors = sels
+		return &v1alpha1.TracingPolicySpec{Tracepoints: []v1alpha1.TracepointSpec{tp}}
+	case sectionLsmHooks:
+		lsm := *spec.(*v1alpha1.LsmHookSpec)
+		lsm.Selectors = sels
+		return &v1alpha1.TracingPolicySpec{LsmHooks: []v1alpha1.LsmHookSpec{lsm}}
+	case sectionUprobes:
+		up := *spec.(*v1alpha1.UProbeSpec)
+		up.Selectors = sels
+		return &v1alpha1.TracingPolicySpec{UProbes: []v1alpha1.UProbeSpec{up}}
+	case sectionUsdts:
+		us := *spec.(*v1alpha1.UsdtSpec)
+		us.Selectors = sels
+		return &v1alpha1.TracingPolicySpec{Usdts: []v1alpha1.UsdtSpec{us}}
+	}
+	t.Fatalf("unknown section %q", section)
+	return nil
+}
+
 // This is not in the feats package because it needs to rely on each sensor
 // init() function to call feats.RegisterPolicyHooks and feats.RegisterFeatureRule.
-func TestParseSelectorsObjFeatures(t *testing.T) {
+func TestSelectorFeatures(t *testing.T) {
 	override := v1alpha1.KProbeSelector{
 		MatchActions: []v1alpha1.ActionSelector{{Action: "Override", ArgError: -1}},
 	}
@@ -92,11 +124,14 @@ func TestParseSelectorsObjFeatures(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			// put a selector without requirements first to check indexing
-			obj := feats.ParseSelectorsObj(test.section, test.spec, []v1alpha1.KProbeSelector{post, test.sel})
-			require.Empty(t, obj.Features(0))
+			hooks, err := feats.ParsePolicyFeatures(policyWithHook(t, test.section, test.spec, post, test.sel))
+			require.NoError(t, err)
+			require.Len(t, hooks, 1)
+			require.Len(t, hooks[0].Selectors, 2)
+			require.Empty(t, hooks[0].Selectors[0])
 
 			var got []string
-			for _, feat := range obj.Features(1) {
+			for _, feat := range hooks[0].Selectors[1] {
 				got = append(got, feat.Name)
 			}
 			require.Equal(t, test.want, got)
@@ -104,7 +139,7 @@ func TestParseSelectorsObjFeatures(t *testing.T) {
 	}
 }
 
-// Same comment as TestParseSelectorsObjFeatures applies
+// Same comment as TestSelectorFeatures applies
 func TestParsePolicyFeatures(t *testing.T) {
 	tp, err := tracingpolicy.FromYAML(`apiVersion: cilium.io/v1alpha1
 kind: TracingPolicy

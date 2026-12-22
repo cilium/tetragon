@@ -38,14 +38,14 @@ func TestValidateSubStringSelectorFeatures(t *testing.T) {
 	tests := []struct {
 		name          string
 		operator      string
-		kfunc         string
+		feature       bpf.FeatureProbe
 		selectorSpecs []v1alpha1.KProbeSelector
 		macros        map[string]v1alpha1.KProbeSelector
 	}{
 		{
 			name:     "direct SubString selector",
 			operator: "SubString",
-			kfunc:    "bpf_strnstr",
+			feature:  bpf.SubStringKfuncFeature,
 			selectorSpecs: []v1alpha1.KProbeSelector{{
 				MatchArgs: []v1alpha1.ArgSelector{{Operator: "SubString"}},
 			}},
@@ -53,7 +53,7 @@ func TestValidateSubStringSelectorFeatures(t *testing.T) {
 		{
 			name:     "direct SubStringIgnCase selector",
 			operator: "SubStringIgnCase",
-			kfunc:    "bpf_strncasestr",
+			feature:  bpf.SubStringCaseKfuncFeature,
 			selectorSpecs: []v1alpha1.KProbeSelector{{
 				MatchArgs: []v1alpha1.ArgSelector{{Operator: "SubStringIgnCase"}},
 			}},
@@ -61,7 +61,7 @@ func TestValidateSubStringSelectorFeatures(t *testing.T) {
 		{
 			name:          "macro SubString selector",
 			operator:      "SubString",
-			kfunc:         "bpf_strnstr",
+			feature:       bpf.SubStringKfuncFeature,
 			selectorSpecs: []v1alpha1.KProbeSelector{{Macros: []string{"substring"}}},
 			macros: map[string]v1alpha1.KProbeSelector{
 				"substring": {
@@ -73,14 +73,24 @@ func TestValidateSubStringSelectorFeatures(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.NoError(t, selectors.AppendMacrosSelectors(test.selectorSpecs, test.macros))
-			err := feats.ParseSelectorsObj(sectionKprobes, &v1alpha1.KProbeSpec{Call: "dentry_open"}, test.selectorSpecs).Validate()
-			if bpf.HasKfunc(test.kfunc) {
+			spec := &v1alpha1.TracingPolicySpec{
+				SelectorsMacros: test.macros,
+				KProbes:         []v1alpha1.KProbeSpec{{Call: "dentry_open", Selectors: test.selectorSpecs}},
+			}
+			hooks, err := feats.ParsePolicyFeatures(spec)
+			require.NoError(t, err)
+			require.Len(t, hooks, 1)
+			require.Len(t, hooks[0].Selectors, 1)
+			require.Len(t, hooks[0].Selectors[0], 1)
+			require.Equal(t, test.feature.Name, hooks[0].Selectors[0][0].Name)
+			require.Equal(t, []string{test.operator + " operator"}, hooks[0].Selectors[0][0].Reasons)
+
+			err = hooks.Validate()
+			if test.feature.Fn() {
 				require.NoError(t, err)
 			} else {
-				require.ErrorContains(t, err, "selectors[0]: missing kernel support for required bpf features:")
+				require.ErrorContains(t, err, "kprobes[0] (dentry_open): selectors[0]: missing kernel support for required bpf features: "+test.feature.Name)
 			}
-			require.Equal(t, test.operator, test.selectorSpecs[0].MatchArgs[0].Operator)
 		})
 	}
 }

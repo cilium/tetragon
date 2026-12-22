@@ -6,17 +6,8 @@
 package feats
 
 import (
-	"errors"
-	"fmt"
-
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 )
-
-type SelectorsObj struct {
-	spec []v1alpha1.KProbeSelector
-	// int is the index in the above spec
-	features map[int][]Feature
-}
 
 // selectorFeatures returns the bpf features required by a single selector of
 // a hook of the given section, whose spec is spec: the ones of the global
@@ -39,34 +30,4 @@ func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []
 		}
 	}
 	return feats
-}
-
-// ParseSelectorsObj computes, for each selector in selectorSpecs, the bpf
-// features it requires when attached to a hook of the given section of the
-// policy spec, e.g. "kprobes". spec is the spec of the hook, e.g. a
-// *v1alpha1.KProbeSpec, passed to the FeatureRule.Hook filters.
-func ParseSelectorsObj(section string, spec any, selectorSpecs []v1alpha1.KProbeSelector) *SelectorsObj {
-	features := make(map[int][]Feature)
-	for idx := range selectorSpecs {
-		if feats := selectorFeatures(section, spec, &selectorSpecs[idx]); len(feats) > 0 {
-			features[idx] = feats
-		}
-	}
-	return &SelectorsObj{spec: selectorSpecs, features: features}
-}
-
-func (s *SelectorsObj) Features(idx int) []Feature {
-	return s.features[idx]
-}
-
-// Validate checks that every bpf feature required by the selectors is
-// available, and returns an error listing the missing ones for each selector.
-func (s *SelectorsObj) Validate() error {
-	var errs error
-	for idx := range s.spec {
-		if err := missingFeatures(s.Features(idx)); err != nil {
-			errs = errors.Join(errs, fmt.Errorf("selectors[%d]: %w", idx, err))
-		}
-	}
-	return errs
 }
