@@ -14,7 +14,7 @@ import (
 
 	"github.com/cilium/ebpf"
 
-	"github.com/cilium/tetragon/pkg/selectors/feats"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 
 	"github.com/cilium/tetragon/pkg/api"
 	"github.com/cilium/tetragon/pkg/api/ops"

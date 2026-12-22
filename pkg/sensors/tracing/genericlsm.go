@@ -18,7 +18,7 @@ import (
 	"github.com/cilium/ebpf"
 	ciliumbtf "github.com/cilium/ebpf/btf"
 
-	"github.com/cilium/tetragon/pkg/selectors/feats"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 

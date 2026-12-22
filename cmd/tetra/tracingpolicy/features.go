@@ -30,9 +30,9 @@ import (
 	"github.com/cilium/tetragon/pkg/defaults"
 	"github.com/cilium/tetragon/pkg/encoder"
 	"github.com/cilium/tetragon/pkg/option"
-	"github.com/cilium/tetragon/pkg/selectors/feats"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 
-	// required to register all selectors/feats rules from sensors
+	// required to register the feats rules of the sensors
 	_ "github.com/cilium/tetragon/pkg/sensors/tracing"
 	"github.com/cilium/tetragon/pkg/tracingpolicy"
 )
@@ -290,7 +290,7 @@ markdown output is the same table in markdown.`,
 					fmt.Fprintln(cmd.OutOrStdout(), "using running agent info")
 					verifyFn = func(f feats.SelectorFeature) bool {
 						// large_progs_enabled is config.EnableLargeProgs at runtime;
-						// see pkg/selectors/feats/selectors_reg.go.
+						// see pkg/tracingpolicy/feats/reg.go.
 						if f.Name == "large_progs_enabled" {
 							return agentInfo.Probes["large"] && !agentInfo.Conf["force-small-progs"].(bool)
 						}

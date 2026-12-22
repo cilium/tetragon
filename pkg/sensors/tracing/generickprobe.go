@@ -23,7 +23,7 @@ import (
 	ciliumbtf "github.com/cilium/ebpf/btf"
 	lru "github.com/hashicorp/golang-lru/v2"
 
-	"github.com/cilium/tetragon/pkg/selectors/feats"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 
 	tetragon "github.com/cilium/tetragon/api/v1/tetragon"
 	tetragonapi "github.com/cilium/tetragon/pkg/api"

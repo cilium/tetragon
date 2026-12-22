@@ -14,11 +14,11 @@ import (
 
 	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
-	"github.com/cilium/tetragon/pkg/selectors/feats"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 )
 
-// This is not in `pkg/selectors/feats` package because it needs to rely on
-// each sensor init() function to call feats.RegisterPolicyHooks and feats.RegisterFeatureRule.
+// This is not in the feats package because it needs to rely on each sensor
+// init() function to call feats.RegisterPolicyHooks and feats.RegisterFeatureRule.
 func TestParseSelectorsObjFeatures(t *testing.T) {
 	override := v1alpha1.KProbeSelector{
 		MatchActions: []v1alpha1.ActionSelector{{Action: "Override", ArgError: -1}},

@@ -11,25 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
-	"github.com/cilium/tetragon/pkg/selectors"
 )
-
-// SelectorFeature is a bpf feature required by a selector, with the reasons
-// it is required, i.e. the descriptions of the rules requiring it.
-type SelectorFeature struct {
-	bpf.FeatureProbe
-	Reasons []string
-}
-
-// String returns the feature name followed by the reasons it is required.
-func (f *SelectorFeature) String() string {
-	if len(f.Reasons) == 0 {
-		return f.Name
-	}
-	return fmt.Sprintf("%s (%s)", f.Name, strings.Join(f.Reasons, "; "))
-}
 
 type SelectorsObj struct {
 	spec []v1alpha1.KProbeSelector
@@ -102,48 +85,4 @@ func (s *SelectorsObj) Validate() error {
 		}
 	}
 	return errs
-}
-
-// HookFeatures holds the bpf features required by the selectors of a hook of
-// a tracing policy.
-type HookFeatures struct {
-	// Section is the section of the policy spec the hook is in, e.g.
-	// "kprobes".
-	Section string
-	// Index is the index of the hook in Section.
-	Index int
-	// Name identifies the hook in its section, e.g. the kprobe call.
-	Name string
-	// Selectors holds, for each selector of the hook, the features it
-	// requires. It is empty if the hook has no selectors.
-	Selectors [][]SelectorFeature
-}
-
-// ParsePolicyFeatures returns, for each hook of the policy spec, the bpf
-// features required by its selectors. The hooks are the ones listed by the
-// registered PolicyHooksFuncs, in registration order (for the OSS sections,
-// the file name order of the init() of their sensors). Selector macros are
-// expanded first, the spec is not modified.
-func ParsePolicyFeatures(spec *v1alpha1.TracingPolicySpec) ([]HookFeatures, error) {
-	var hooks []HookFeatures
-	for _, ph := range registry.policyHooks {
-		for _, hook := range ph.fn(spec) {
-			sels := slices.Clone(hook.Selectors)
-			if err := selectors.AppendMacrosSelectors(sels, spec.SelectorsMacros); err != nil {
-				return nil, fmt.Errorf("%s[%d]: append macros selectors: %w", ph.section, hook.Index, err)
-			}
-			obj := ParseSelectorsObj(ph.section, hook.Spec, sels)
-			hf := HookFeatures{
-				Section:   ph.section,
-				Index:     hook.Index,
-				Name:      hook.Name,
-				Selectors: make([][]SelectorFeature, len(sels)),
-			}
-			for i := range sels {
-				hf.Selectors[i] = obj.Features(i)
-			}
-			hooks = append(hooks, hf)
-		}
-	}
-	return hooks, nil
 }
