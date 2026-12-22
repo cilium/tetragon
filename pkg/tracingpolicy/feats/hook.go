@@ -5,6 +5,11 @@
 
 package feats
 
+import (
+	"errors"
+	"fmt"
+)
+
 // HookFeatures holds the bpf features required by the selectors of a hook of
 // a tracing policy.
 type HookFeatures struct {
@@ -18,4 +23,18 @@ type HookFeatures struct {
 	// Selectors holds, for each selector of the hook, the features it
 	// requires. It is empty if the hook has no selectors.
 	Selectors [][]Feature
+}
+
+// Validate checks that every bpf feature required by the selectors of the
+// hook is available, and returns an error listing the missing ones.
+// Each error starts with the hook, e.g. "kprobes[0] (security_file_open)".
+func (h *HookFeatures) Validate() error {
+	hook := fmt.Sprintf("%s[%d] (%s)", h.Section, h.Index, h.Name)
+	var errs error
+	for idx, feats := range h.Selectors {
+		if err := missingFeatures(feats); err != nil {
+			errs = errors.Join(errs, fmt.Errorf("%s: selectors[%d]: %w", hook, idx, err))
+		}
+	}
+	return errs
 }

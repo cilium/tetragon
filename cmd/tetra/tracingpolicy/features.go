@@ -75,7 +75,7 @@ type policyFeaturesOutput struct {
 // newPolicyFeaturesOutput converts hooks to the command output. With verify,
 // each feature is probed once, and the returned bool is false if any feature
 // is missing.
-func newPolicyFeaturesOutput(hooks []feats.HookFeatures, verifyFn func(f feats.Feature) bool) (*policyFeaturesOutput, bool) {
+func newPolicyFeaturesOutput(hooks feats.PolicyFeatures, verifyFn func(f feats.Feature) bool) (*policyFeaturesOutput, bool) {
 	out := &policyFeaturesOutput{Hooks: []hookOutput{}, verify: verifyFn != nil}
 	allAvailable := true
 	for _, hook := range hooks {

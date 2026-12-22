@@ -6,6 +6,7 @@
 package feats
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
@@ -26,6 +27,10 @@ func expandSelectorsMacros(spec *v1alpha1.TracingPolicySpec) error {
 	return nil
 }
 
+// PolicyFeatures holds the bpf features required by the selectors of the
+// hooks of a tracing policy, one HookFeatures for each hook.
+type PolicyFeatures []HookFeatures
+
 // ParsePolicyFeatures returns, for each hook of the policy spec, the bpf
 // features required by its selectors. The hooks are the ones listed by the
 // registered PolicyHooksFuncs, in registration order (for the OSS sections,
@@ -35,11 +40,11 @@ func expandSelectorsMacros(spec *v1alpha1.TracingPolicySpec) error {
 // consumed: the spec is then ready to be loaded, a macro can add actions
 // that change how the policy is loaded, e.g. its enforcement mode, and
 // parsing the spec again gives the same features.
-func ParsePolicyFeatures(spec *v1alpha1.TracingPolicySpec) ([]HookFeatures, error) {
+func ParsePolicyFeatures(spec *v1alpha1.TracingPolicySpec) (PolicyFeatures, error) {
 	if err := expandSelectorsMacros(spec); err != nil {
 		return nil, err
 	}
-	var hooks []HookFeatures
+	var hooks PolicyFeatures
 	for _, ph := range registry.policyHooks {
 		for _, hook := range ph.fn(spec) {
 			obj := ParseSelectorsObj(ph.section, hook.Spec, hook.Selectors)
@@ -56,4 +61,15 @@ func ParsePolicyFeatures(spec *v1alpha1.TracingPolicySpec) ([]HookFeatures, erro
 		}
 	}
 	return hooks, nil
+}
+
+// Validate checks that every bpf feature required by the selectors of the
+// hooks of the policy is available, and returns an error listing the
+// missing ones for each hook, see HookFeatures.Validate.
+func (p PolicyFeatures) Validate() error {
+	var errs error
+	for i := range p {
+		errs = errors.Join(errs, p[i].Validate())
+	}
+	return errs
 }

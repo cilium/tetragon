@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 )
@@ -73,15 +72,8 @@ func (s *SelectorsObj) Features(idx int) []Feature {
 func (s *SelectorsObj) Validate() error {
 	var errs error
 	for idx := range s.spec {
-		var missing []string
-		for _, feat := range s.Features(idx) {
-			if !feat.Fn() {
-				missing = append(missing, feat.String())
-			}
-		}
-		if len(missing) > 0 {
-			errs = errors.Join(errs, fmt.Errorf("selectors[%d]: missing kernel support for required bpf features: %s",
-				idx, strings.Join(missing, ", ")))
+		if err := missingFeatures(s.Features(idx)); err != nil {
+			errs = errors.Join(errs, fmt.Errorf("selectors[%d]: %w", idx, err))
 		}
 	}
 	return errs

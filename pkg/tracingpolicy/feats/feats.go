@@ -8,8 +8,8 @@
 //
 // The features are described by the rules registered in reg.go, for the
 // selectors of the hooks (see selector.go). The features of a policy are
-// listed with ParsePolicyFeatures (see policy.go), which also expands its
-// selector macros.
+// listed with ParsePolicyFeatures, which also expands its selector macros,
+// and validated with PolicyFeatures.Validate (see policy.go).
 package feats
 
 import (
@@ -32,4 +32,19 @@ func (f *Feature) String() string {
 		return f.Name
 	}
 	return fmt.Sprintf("%s (%s)", f.Name, strings.Join(f.Reasons, "; "))
+}
+
+// missingFeatures returns an error listing the features of feats that are
+// not available, or nil.
+func missingFeatures(feats []Feature) error {
+	var missing []string
+	for _, feat := range feats {
+		if !feat.Fn() {
+			missing = append(missing, feat.String())
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("missing kernel support for required bpf features: %s", strings.Join(missing, ", "))
 }
