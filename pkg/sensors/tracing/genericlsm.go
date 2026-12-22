@@ -463,10 +463,6 @@ func createGenericLsmSensor(
 	var selectorStatsBase uint32
 	dups := NewDupInstance()
 	for _, hook := range lsmHooks {
-		if err := feats.ParseSelectorsObj(sectionLsmHooks, &hook, hook.Selectors).Validate(); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
-		}
-
 		in.selectorStatsBase = selectorStatsBase
 		selectorStatsBase += uint32(len(hook.Selectors))
 

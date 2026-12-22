@@ -734,8 +734,8 @@ func validateUprobeSpec(spec *v1alpha1.UProbeSpec, state *uprobeConfigState) err
 }
 
 // setUprobeFeatures records in has which optional features the uprobe
-// selectors use. The bpf features they require are validated by
-// SelectorsObj.Validate.
+// selectors use. The bpf features they require are validated with the
+// policy, see feats.PolicyFeatures.Validate.
 func setUprobeFeatures(spec *v1alpha1.UProbeSpec, has *uprobeHas) {
 	if selectors.HasReturnOverride(spec.Selectors) {
 		has.returnOverride = true
@@ -1100,9 +1100,6 @@ func createGenericUprobeSensor(
 
 	var selectorStatsBase uint32
 	for cfgIdx, uprobe := range spec.UProbes {
-		if err = feats.ParseSelectorsObj(sectionUprobes, &uprobe, uprobe.Selectors).Validate(); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
-		}
 		if err = validateReturnArgsActions(uprobe.Selectors); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}

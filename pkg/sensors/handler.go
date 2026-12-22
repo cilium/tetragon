@@ -516,8 +516,9 @@ func (h *handler) listCollections(policyOnly bool) []*Collection {
 }
 
 func sensorsFromPolicyHandlers(tp tracingpolicy.TracingPolicy, filterID policyfilter.PolicyID) ([]SensorIface, error) {
-	// The selector macros are expanded once for all the policy handlers,
-	// before any of them runs.
+	// The selector macros are expanded, and the bpf features required by
+	// the policy validated, once for all the policy handlers, before any of
+	// them runs.
 	if err := preparePolicy(tp); err != nil {
 		return nil, fmt.Errorf("failed preparing policy '%s': %w", tp.TpName(), err)
 	}

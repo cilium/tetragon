@@ -390,7 +390,7 @@ func validateOverride(
 	isSecurityFunc := strings.HasPrefix(funcName, "security_")
 
 	// Required bpf features (fmod_ret for security_ hooks, bpf_override_return
-	// for syscalls) are validated by SelectorsObj.Validate.
+	// for syscalls) are validated with the policy, see feats.PolicyFeatures.Validate.
 	if isSecurityFunc {
 		// fmod_ret only skips the function when the program returns non-zero,
 		// so an argError of 0 would let the function run as if not overridden.
@@ -667,13 +667,6 @@ func createGenericKprobeSensor(
 		// TODO support enforcement for fentries
 		if isFentry(typ) && selectors.HasEnforcementAction(kprobes[i].Selectors) {
 			return nil, ErrFentryEnforcement
-		}
-		section := sectionKprobes
-		if fentry {
-			section = sectionFentries
-		}
-		if err := feats.ParseSelectorsObj(section, &kprobes[i], kprobes[i].Selectors).Validate(); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 		if err := validateReturnArgsActions(kprobes[i].Selectors); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)

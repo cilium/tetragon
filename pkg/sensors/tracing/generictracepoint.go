@@ -621,9 +621,6 @@ func createGenericTracepointSensor(
 	maps := []*program.Map{}
 	progs := make([]*program.Program, 0, len(tracepoints))
 	for _, tp := range tracepoints {
-		if err := feats.ParseSelectorsObj(sectionTracepoints, tp.Spec, tp.Spec.Selectors).Validate(); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
-		}
 		if err := validateNoReturnSelectors(tp.Spec.Selectors, "tracepoints"); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}

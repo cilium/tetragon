@@ -12,11 +12,16 @@ import (
 	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 )
 
-// preparePolicy expands the selector macros of the policy, in place, using
-// the hooks registered by the sensors, see feats.ParsePolicyFeatures.
+// preparePolicy expands the selector macros of the policy, in place, then
+// checks that the bpf features it requires are available, using the hooks
+// and the rules registered by the sensors, see feats.ParsePolicyFeatures.
 func preparePolicy(tp tracingpolicy.TracingPolicy) error {
-	if _, err := feats.ParsePolicyFeatures(tp.TpSpec()); err != nil {
+	pf, err := feats.ParsePolicyFeatures(tp.TpSpec())
+	if err != nil {
 		return fmt.Errorf("failed to parse the bpf features: %w", err)
+	}
+	if err := pf.Validate(); err != nil {
+		return fmt.Errorf("failed validating bpf features: %w", err)
 	}
 	return nil
 }

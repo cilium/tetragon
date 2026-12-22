@@ -188,9 +188,6 @@ func createGenericUsdtSensor(
 
 	var selectorStatsBase uint32
 	for _, usdt := range spec.Usdts {
-		if err = feats.ParseSelectorsObj(sectionUsdts, &usdt, usdt.Selectors).Validate(); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
-		}
 		if err = validateNoReturnSelectors(usdt.Selectors, "usdts"); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
