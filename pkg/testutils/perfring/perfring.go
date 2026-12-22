@@ -134,11 +134,13 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 					}
 					return
 				}
-				if complChecker.Done() || streamCtx.Err() != nil {
-					return
+				if len(sample) == 0 {
+					continue
 				}
-				if len(sample) > 0 {
-					eventsQueue <- &testEvent{sample, complChecker, streamCtx, cancelStream}
+				select {
+				case eventsQueue <- &testEvent{sample, complChecker, streamCtx, cancelStream}:
+				case <-streamCtx.Done():
+					return
 				}
 			}
 		})
@@ -166,6 +168,9 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 	for {
 		select {
 		case event := <-eventsQueue:
+			if event.StreamCtx.Err() != nil {
+				continue
+			}
 			_, events, handlerErr := observer.HandlePerfData(event.RawSample)
 			if handlerErr != nil {
 				errChan <- fmt.Errorf("error handling ringbuf data: %w", handlerErr)
