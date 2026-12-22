@@ -7,16 +7,84 @@ package tracing
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 
+	"github.com/cilium/ebpf/btf"
 	"github.com/stretchr/testify/require"
 
+	api "github.com/cilium/tetragon/pkg/api/tracingapi"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 	"github.com/cilium/tetragon/pkg/policyconf"
 	"github.com/cilium/tetragon/pkg/policyfilter"
 	"github.com/cilium/tetragon/pkg/selectors"
 )
+
+// writeRegisterPayloadBTF writes a BTF file holding struct register_payload,
+// which has a uint64 value at offset 8, and returns its path.
+func writeRegisterPayloadBTF(t *testing.T) string {
+	t.Helper()
+	builder, err := btf.NewBuilder([]btf.Type{&btf.Struct{
+		Name: "register_payload",
+		Size: 16,
+		Members: []btf.Member{{
+			Name:   "value",
+			Type:   &btf.Int{Name: "uint64", Size: 8},
+			Offset: 64,
+		}},
+	}}, nil)
+	require.NoError(t, err)
+	raw, err := builder.Marshal(nil, nil)
+	require.NoError(t, err)
+	btfPath := filepath.Join(t.TempDir(), "register.btf")
+	require.NoError(t, os.WriteFile(btfPath, raw, 0o600))
+	return btfPath
+}
+
+func TestUprobeArgConfigPrimitiveCasts(t *testing.T) {
+	btfPath := writeRegisterPayloadBTF(t)
+
+	tests := []struct {
+		name    string
+		resolve string
+		want    [api.MaxBTFArgDepth]api.ConfigBTFArg
+	}{
+		{
+			// Reads the third byte that the value field points to.
+			name:    "field cast",
+			resolve: "value.as(uint8 *)[2]",
+			want: [api.MaxBTFArgDepth]api.ConfigBTFArg{
+				{Offset: 8, IsPointer: 1, IsInitialized: 1},
+				{Offset: 2, IsPointer: 1, IsInitialized: 1},
+			},
+		},
+		{
+			// Reads the fourth byte of the struct the argument
+			// points to.
+			name:    "leading cast",
+			resolve: "as(uint8 *)[3]",
+			want: [api.MaxBTFArgDepth]api.ConfigBTFArg{
+				{Offset: 3, IsPointer: 1, IsInitialized: 1},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := getUprobeArgConfig(&v1alpha1.UProbeSpec{
+				BTFPath: btfPath,
+				Args: []v1alpha1.KProbeArg{{
+					Type:    "uint64",
+					BTFType: "register_payload",
+					Resolve: tt.resolve,
+				}},
+			}, &uprobeHas{})
+			require.NoError(t, err)
+			require.Equal(t, tt.want, cfg.allBTFArgs[0])
+		})
+	}
+}
 
 func TestUprobeEventConfigCarriesPolicyID(t *testing.T) {
 	var state uprobeConfigState
