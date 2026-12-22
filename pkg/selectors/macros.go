@@ -10,6 +10,9 @@ import (
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 )
 
+// AppendMacrosSelectors expands, in place, the macros used by selectors with
+// their definitions in macros. The expanded macros are consumed, i.e. removed
+// from the selectors, so expanding the same selectors again does nothing.
 func AppendMacrosSelectors(selectors []v1alpha1.KProbeSelector, macros map[string]v1alpha1.KProbeSelector) error {
 	for i := range selectors {
 		selector := &selectors[i]
@@ -114,6 +117,7 @@ func AppendMacrosSelectors(selectors []v1alpha1.KProbeSelector, macros map[strin
 				return err
 			}
 		}
+		selector.Macros = nil
 	}
 
 	return nil

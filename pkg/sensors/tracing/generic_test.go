@@ -357,7 +357,6 @@ func TestAppendMacrosSelectors(t *testing.T) {
 							Values:   []string{"arg-1"},
 						},
 					},
-					Macros: []string{"testMacro"},
 				},
 			},
 		},
@@ -496,7 +495,6 @@ func TestAppendMacrosSelectors(t *testing.T) {
 					MatchPIDs:      []v1alpha1.PIDSelector{{Operator: "In", Values: []uint32{1}}},
 					MatchCEL:       &v1alpha1.CELExprSelector{Expr: "arg0 == 1"},
 					MatchWorkloads: &v1alpha1.WorkloadsSelector{},
-					Macros:         []string{"testMacro"},
 				},
 			},
 		},
@@ -540,7 +538,20 @@ func TestAppendMacrosSelectorsAllFields(t *testing.T) {
 
 	sels := []v1alpha1.KProbeSelector{{Macros: []string{"m"}}}
 	require.NoError(t, selectors.AppendMacrosSelectors(sels, map[string]v1alpha1.KProbeSelector{"m": macro}))
-
-	macro.Macros = []string{"m"}
+	// the expanded macros are consumed
 	require.Equal(t, macro, sels[0])
+}
+
+// TestAppendMacrosSelectorsTwice checks that expanding the same selectors
+// again does nothing, since the expanded macros are consumed.
+func TestAppendMacrosSelectorsTwice(t *testing.T) {
+	macros := map[string]v1alpha1.KProbeSelector{
+		"m": {MatchArgs: []v1alpha1.ArgSelector{{Index: 0, Operator: "Equal", Values: []string{"1"}}}},
+	}
+	sels := []v1alpha1.KProbeSelector{{Macros: []string{"m"}}}
+	require.NoError(t, selectors.AppendMacrosSelectors(sels, macros))
+	want := []v1alpha1.KProbeSelector{{MatchArgs: macros["m"].MatchArgs}}
+	require.Equal(t, want, sels)
+	require.NoError(t, selectors.AppendMacrosSelectors(sels, macros))
+	require.Equal(t, want, sels)
 }
