@@ -142,7 +142,7 @@ spec:
 	require.NoError(t, err)
 	require.Len(t, hooks, 2)
 
-	names := func(feats []feats.SelectorFeature) []string {
+	names := func(feats []feats.Feature) []string {
 		var ret []string
 		for _, f := range feats {
 			ret = append(ret, f.Name)

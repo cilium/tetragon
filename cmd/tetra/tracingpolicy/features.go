@@ -75,7 +75,7 @@ type policyFeaturesOutput struct {
 // newPolicyFeaturesOutput converts hooks to the command output. With verify,
 // each feature is probed once, and the returned bool is false if any feature
 // is missing.
-func newPolicyFeaturesOutput(hooks []feats.HookFeatures, verifyFn func(f feats.SelectorFeature) bool) (*policyFeaturesOutput, bool) {
+func newPolicyFeaturesOutput(hooks []feats.HookFeatures, verifyFn func(f feats.Feature) bool) (*policyFeaturesOutput, bool) {
 	out := &policyFeaturesOutput{Hooks: []hookOutput{}, verify: verifyFn != nil}
 	allAvailable := true
 	for _, hook := range hooks {
@@ -270,7 +270,7 @@ markdown output is the same table in markdown.`,
 				return fmt.Errorf("failed to parse the features of tracing policy %s: %w", args[0], err)
 			}
 
-			var verifyFn func(f feats.SelectorFeature) bool
+			var verifyFn func(f feats.Feature) bool
 			if verify {
 				agentInfo, err := getInfoFromRunningAgent(cmd.Context())
 				if agentInfo == nil {
@@ -283,12 +283,12 @@ markdown output is the same table in markdown.`,
 					if err := btf.InitCachedBTF(defaults.DefaultTetragonLib, btfPath); err != nil {
 						return fmt.Errorf("failed to initialize BTF: %w", err)
 					}
-					verifyFn = func(f feats.SelectorFeature) bool {
+					verifyFn = func(f feats.Feature) bool {
 						return f.Fn()
 					}
 				} else {
 					fmt.Fprintln(cmd.OutOrStdout(), "using running agent info")
-					verifyFn = func(f feats.SelectorFeature) bool {
+					verifyFn = func(f feats.Feature) bool {
 						// large_progs_enabled is config.EnableLargeProgs at runtime;
 						// see pkg/tracingpolicy/feats/reg.go.
 						if f.Name == "large_progs_enabled" {

@@ -17,7 +17,7 @@ import (
 type SelectorsObj struct {
 	spec []v1alpha1.KProbeSelector
 	// int is the index in the above spec
-	features map[int][]SelectorFeature
+	features map[int][]Feature
 }
 
 // selectorFeatures returns the bpf features required by a single selector of
@@ -25,9 +25,9 @@ type SelectorsObj struct {
 // rules, then the ones of the rules of the section, in registration order. A
 // feature required by several rules is listed once, with all their
 // descriptions as reasons.
-func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []SelectorFeature {
+func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []Feature {
 	sels := []v1alpha1.KProbeSelector{*sel}
-	var feats []SelectorFeature
+	var feats []Feature
 	for _, rules := range [][]FeatureRule{registry.globalRules, registry.sectionRules[section]} {
 		for i := range rules {
 			rule := &rules[i]
@@ -38,9 +38,9 @@ func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []
 				continue
 			}
 			for _, f := range rule.Feats {
-				idx := slices.IndexFunc(feats, func(e SelectorFeature) bool { return e.Name == f.Name })
+				idx := slices.IndexFunc(feats, func(e Feature) bool { return e.Name == f.Name })
 				if idx < 0 {
-					feats = append(feats, SelectorFeature{FeatureProbe: f})
+					feats = append(feats, Feature{FeatureProbe: f})
 					idx = len(feats) - 1
 				}
 				feats[idx].Reasons = append(feats[idx].Reasons, rule.Desc)
@@ -55,7 +55,7 @@ func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []
 // policy spec, e.g. "kprobes". spec is the spec of the hook, e.g. a
 // *v1alpha1.KProbeSpec, passed to the FeatureRule.Hook filters.
 func ParseSelectorsObj(section string, spec any, selectorSpecs []v1alpha1.KProbeSelector) *SelectorsObj {
-	features := make(map[int][]SelectorFeature)
+	features := make(map[int][]Feature)
 	for idx := range selectorSpecs {
 		if feats := selectorFeatures(section, spec, &selectorSpecs[idx]); len(feats) > 0 {
 			features[idx] = feats
@@ -64,7 +64,7 @@ func ParseSelectorsObj(section string, spec any, selectorSpecs []v1alpha1.KProbe
 	return &SelectorsObj{spec: selectorSpecs, features: features}
 }
 
-func (s *SelectorsObj) Features(idx int) []SelectorFeature {
+func (s *SelectorsObj) Features(idx int) []Feature {
 	return s.features[idx]
 }
 

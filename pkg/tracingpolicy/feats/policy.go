@@ -31,7 +31,7 @@ func ParsePolicyFeatures(spec *v1alpha1.TracingPolicySpec) ([]HookFeatures, erro
 				Section:   ph.section,
 				Index:     hook.Index,
 				Name:      hook.Name,
-				Selectors: make([][]SelectorFeature, len(sels)),
+				Selectors: make([][]Feature, len(sels)),
 			}
 			for i := range sels {
 				hf.Selectors[i] = obj.Features(i)

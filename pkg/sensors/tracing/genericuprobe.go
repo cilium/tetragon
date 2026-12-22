@@ -187,12 +187,12 @@ func init() {
 	// see setUprobeFeatures
 	feats.RegisterFeatureRule(sectionUprobes, feats.FeatureRule{
 		Desc:  "Override, return Override or Set action on a uprobe",
-		Match: feats.AnyOf(selectors.HasOverride, selectors.HasReturnOverride, selectors.HasSet),
+		Match: feats.AnyMatcher(selectors.HasOverride, selectors.HasReturnOverride, selectors.HasSet),
 		Feats: []bpf.FeatureProbe{bpf.UprobeRegsChangeFeature},
 	})
 	feats.RegisterFeatureRule(sectionUprobes, feats.FeatureRule{
 		Desc:  "Override action with sopath on a uprobe",
-		Match: feats.AllOf(selectors.HasOverride, selectors.HasSODynamic),
+		Match: feats.AllMatchers(selectors.HasOverride, selectors.HasSODynamic),
 		Feats: append([]bpf.FeatureProbe{bpf.ProbeWriteUserFeature}, bpf.IterTaskVMANewFeature),
 	})
 }

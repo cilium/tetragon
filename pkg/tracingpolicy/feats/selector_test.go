@@ -16,7 +16,7 @@ import (
 func TestSelectorsObjValidate(t *testing.T) {
 	obj := &SelectorsObj{
 		spec: make([]v1alpha1.KProbeSelector, 2),
-		features: map[int][]SelectorFeature{
+		features: map[int][]Feature{
 			1: {
 				{
 					Name: "available", Fn: func() bool { return true },

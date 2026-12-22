@@ -41,7 +41,7 @@ func init() {
 	// a regular argument filter, so its selector would never match.
 	RegisterGlobalFeatureRule(FeatureRule{
 		Desc:  "matchCEL selector or CelExpr operator",
-		Match: AnyOf(selectors.HasMatchCEL, MatchOperator(selectors.SelectorOpCelExpr)),
+		Match: AnyMatcher(selectors.HasMatchCEL, MatchOperator(selectors.SelectorOpCelExpr)),
 		Feats: []bpf.FeatureProbe{LargeProgsEnabledFeature, bpf.MixBPFAndTailCallsFeature},
 	})
 	// The small BPF programs don't send signals at all, so these actions
@@ -71,8 +71,8 @@ func MatchOperator(op uint32) SelectorMatcher {
 	}
 }
 
-// AnyOf matches selectors matched by any of matchers.
-func AnyOf(matchers ...SelectorMatcher) SelectorMatcher {
+// AnyMatcher matches selectors matched by any of matchers.
+func AnyMatcher(matchers ...SelectorMatcher) SelectorMatcher {
 	return func(sels []v1alpha1.KProbeSelector) bool {
 		for _, m := range matchers {
 			if m(sels) {
@@ -83,8 +83,8 @@ func AnyOf(matchers ...SelectorMatcher) SelectorMatcher {
 	}
 }
 
-// AllOf matches selectors matched by all of matchers.
-func AllOf(matchers ...SelectorMatcher) SelectorMatcher {
+// AllMatchers matches selectors matched by all of matchers.
+func AllMatchers(matchers ...SelectorMatcher) SelectorMatcher {
 	return func(sels []v1alpha1.KProbeSelector) bool {
 		for _, m := range matchers {
 			if !m(sels) {

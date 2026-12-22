@@ -18,15 +18,15 @@ import (
 	"github.com/cilium/tetragon/pkg/bpf"
 )
 
-// SelectorFeature is a bpf feature required by a selector, with the reasons
+// Feature is a bpf feature required by a selector, with the reasons
 // it is required, i.e. the descriptions of the rules requiring it.
-type SelectorFeature struct {
+type Feature struct {
 	bpf.FeatureProbe
 	Reasons []string
 }
 
 // String returns the feature name followed by the reasons it is required.
-func (f *SelectorFeature) String() string {
+func (f *Feature) String() string {
 	if len(f.Reasons) == 0 {
 		return f.Name
 	}

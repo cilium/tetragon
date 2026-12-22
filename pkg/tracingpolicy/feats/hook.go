@@ -17,5 +17,5 @@ type HookFeatures struct {
 	Name string
 	// Selectors holds, for each selector of the hook, the features it
 	// requires. It is empty if the hook has no selectors.
-	Selectors [][]SelectorFeature
+	Selectors [][]Feature
 }
