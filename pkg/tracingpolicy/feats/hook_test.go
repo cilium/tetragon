@@ -18,11 +18,14 @@ func TestHookFeaturesValidate(t *testing.T) {
 		Section:   "kprobes",
 		Index:     1,
 		Name:      "security_file_open",
+		Features:  []Feature{available, missing},
 		Selectors: [][]Feature{{available}, nil, {missing}},
 	}
 	require.EqualError(t, hook.Validate(),
-		"kprobes[1] (security_file_open): selectors[2]: missing kernel support for required bpf features: missing (rule A)")
+		"kprobes[1] (security_file_open): missing kernel support for required bpf features: missing (rule A)\n"+
+			"kprobes[1] (security_file_open): selectors[2]: missing kernel support for required bpf features: missing (rule A)")
 
+	hook.Features = hook.Features[:1]
 	hook.Selectors[2] = nil
 	require.NoError(t, hook.Validate())
 }

@@ -8,7 +8,6 @@ package feats
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 )
@@ -36,14 +35,7 @@ func selectorFeatures(section string, spec any, sel *v1alpha1.KProbeSelector) []
 			if !rule.Match(sels) {
 				continue
 			}
-			for _, f := range rule.Feats {
-				idx := slices.IndexFunc(feats, func(e Feature) bool { return e.Name == f.Name })
-				if idx < 0 {
-					feats = append(feats, Feature{FeatureProbe: f})
-					idx = len(feats) - 1
-				}
-				feats[idx].Reasons = append(feats[idx].Reasons, rule.Desc)
-			}
+			feats = addFeatures(feats, rule.Feats, rule.Desc)
 		}
 	}
 	return feats

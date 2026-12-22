@@ -25,12 +25,15 @@ func noPolicyHooks(*v1alpha1.TracingPolicySpec) []PolicyHook { return nil }
 func withTestRegistry(t *testing.T, oss bool) {
 	savedReg := registry
 	t.Cleanup(func() { registry = savedReg })
-	registry = featureRegistry{sectionRules: map[string][]FeatureRule{}}
+	registry = newFeatureRegistry()
 	if oss {
 		registry.policyHooks = slices.Clone(savedReg.policyHooks)
 		registry.globalRules = slices.Clone(savedReg.globalRules)
 		for section, rules := range savedReg.sectionRules {
 			registry.sectionRules[section] = slices.Clone(rules)
+		}
+		for section, rules := range savedReg.hookRules {
+			registry.hookRules[section] = slices.Clone(rules)
 		}
 	}
 }
@@ -106,4 +109,47 @@ func TestHooksOf(t *testing.T) {
 	require.Empty(t, HooksOf([]v1alpha1.KProbeSpec(nil), func(*v1alpha1.KProbeSpec) (string, []v1alpha1.KProbeSelector) {
 		return "", nil
 	}))
+}
+
+func TestHookFeatureRule(t *testing.T) {
+	withTestRegistry(t, false)
+	RegisterPolicyHooks("kprobes", noPolicyHooks)
+	RegisterHookFeatureRule("kprobes", HookFeatureRule{
+		Desc:  "kprobe",
+		Feats: []bpf.FeatureProbe{bpf.KprobeMultiFeature},
+	})
+	RegisterHookFeatureRule("kprobes", HookFeatureRule{
+		Desc:  "return probe",
+		Match: func(spec any) bool { return spec.(*v1alpha1.KProbeSpec).Return },
+		Feats: []bpf.FeatureProbe{bpf.KprobeMultiFeature, bpf.LargeProgsFeature},
+	})
+
+	names := func(feats []Feature) []string {
+		var ret []string
+		for _, f := range feats {
+			ret = append(ret, f.String())
+		}
+		return ret
+	}
+	require.Equal(t, []string{bpf.KprobeMultiProbe + " (kprobe)"},
+		names(hookFeatures("kprobes", &v1alpha1.KProbeSpec{})))
+	require.Equal(t, []string{bpf.KprobeMultiProbe + " (kprobe; return probe)", bpf.LargeProgsProbe + " (return probe)"},
+		names(hookFeatures("kprobes", &v1alpha1.KProbeSpec{Return: true})))
+	// the rules of a section don't apply to the others
+	require.Empty(t, hookFeatures("uprobes", &v1alpha1.UProbeSpec{}))
+}
+
+func TestAnyFeature(t *testing.T) {
+	yes := bpf.FeatureProbe{Name: "yes", Fn: func() bool { return true }}
+	no := bpf.FeatureProbe{Name: "no", Fn: func() bool { return false }}
+
+	require.Equal(t, "no", AnyFeature(no).Name)
+
+	f := Feature{FeatureProbe: AnyFeature(no, yes)}
+	require.Equal(t, "no|yes", f.Name)
+	require.True(t, f.Fn())
+	require.Equal(t, []string{"no", "yes"}, f.Alternatives())
+	require.False(t, AnyFeature(no, no).Fn())
+
+	require.Equal(t, []string{"yes"}, (&Feature{FeatureProbe: yes}).Alternatives())
 }

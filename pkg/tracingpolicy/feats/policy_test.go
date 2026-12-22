@@ -23,6 +23,11 @@ func TestPolicyFeaturesValidate(t *testing.T) {
 		})
 	})
 	missing := bpf.FeatureProbe{Name: "missing", Fn: func() bool { return false }}
+	RegisterHookFeatureRule("kprobes", HookFeatureRule{
+		Desc:  "return probe",
+		Match: func(spec any) bool { return spec.(*v1alpha1.KProbeSpec).Return },
+		Feats: []bpf.FeatureProbe{missing},
+	})
 	RegisterFeatureRule("kprobes", FeatureRule{
 		Desc:  "Set action",
 		Match: selectors.HasSet,
@@ -45,7 +50,8 @@ func TestPolicyFeaturesValidate(t *testing.T) {
 	require.Len(t, spec.KProbes[2].Selectors[1].MatchActions, 1)
 	require.Empty(t, spec.KProbes[2].Selectors[1].Macros)
 	require.EqualError(t, pf.Validate(),
-		"kprobes[2] (c): selectors[1]: missing kernel support for required bpf features: missing (Set action)")
+		"kprobes[1] (b): missing kernel support for required bpf features: missing (return probe)\n"+
+			"kprobes[2] (c): selectors[1]: missing kernel support for required bpf features: missing (Set action)")
 
 	spec.KProbes = spec.KProbes[:1]
 	pf, err = ParsePolicyFeatures(spec)
