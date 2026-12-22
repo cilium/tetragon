@@ -112,8 +112,8 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 	type testEvent struct {
 		RawSample    []byte
 		ComplChecker *testsensor.CompletionChecker
-		Ctx          context.Context
-		CancelFunc   context.CancelFunc
+		StreamCtx    context.Context
+		CancelStream context.CancelFunc
 	}
 
 	eventsQueue := make(chan *testEvent, 65536) // arbitrary size for tests
@@ -176,8 +176,8 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 				errChan <- fmt.Errorf("error loop event function returned: %w", err)
 				break
 			}
-			if event.ComplChecker.Done() && event.Ctx.Err() == nil {
-				event.CancelFunc()
+			if event.ComplChecker.Done() && event.StreamCtx.Err() == nil {
+				event.CancelStream()
 				complChan <- true
 			}
 		case err := <-errChan:
