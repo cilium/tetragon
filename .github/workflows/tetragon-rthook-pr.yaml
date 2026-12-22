@@ -1,33 +1,11 @@
 name: tetragon-rthooks test
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - 'docs/**'
-
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      PR-number:
-        required: true
-        type: string
-        description: "Pull request number."
-      context-ref:
-        required: true
-        type: string
-        description: "Context in which the workflow runs. If the pull request is from a fork, this is the pull request target branch. Otherwise, this is the pull request branch so committers can test workflow changes directly."
       SHA:
         required: true
         type: string
         description: "SHA under test (head of the pull request branch)."
-      base-SHA:
-        required: true
-        type: string
-        description: "SHA of the base branch (target branch of the pull request)."
-
-concurrency:
-  group: ${{ github.workflow }}-${{ inputs.PR-number || github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -40,59 +18,20 @@ jobs:
       statuses: write
     steps:
       - name: Set initial commit status
-        uses: cilium/actions/set-commit-status@687b48a0547e534dd7270d5069a5ab7967c0e907 # main
+        # TODO: testing cilium/actions#6, pin to cilium/actions main once merged.
+        uses: dangome3/actions/set-commit-status@e7f9ccb098a156acd0e77a7acc54508381e1050f # pr/dangome/allow-to-set-custom-status-context
         with:
           sha: ${{ inputs.SHA || github.sha }}
-
-  prepare:
-    needs: commit-status-start
-    name: Build tetragon-rthooks
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      agentImage: ${{ steps.vars.outputs.agentImage }}
-      operatorImage: ${{ steps.vars.outputs.operatorImage }}
-      rthooksImage: ${{ steps.vars.outputs.rthooksImage }}
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        path: go/src/github.com/cilium/tetragon/
-        persist-credentials: false
-        ref: ${{ inputs.SHA || github.sha }}
-
-    - name: Install Go
-      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-      with:
-        # renovate: datasource=golang-version depName=go
-        go-version: '1.27.5'
-
-    - name: Set Up Job Variables
-      id: vars
-      run: |
-        SHA=${{ inputs.SHA || github.sha }}
-        echo "agentImage=quay.io/cilium/tetragon-ci:${SHA}" >> $GITHUB_OUTPUT
-        echo "operatorImage=quay.io/cilium/tetragon-operator-ci:${SHA}" >> $GITHUB_OUTPUT
-        echo "rthooksImage=quay.io/cilium/tetragon-rthooks-ci:${SHA}" >> $GITHUB_OUTPUT
-
-    - name: Wait Tetragon Images
-      uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
-      with:
-        timeout_minutes: 2
-        max_attempts: 30
-        retry_wait_seconds: 30
-        warning_on_retry: false
-        command: |
-          set -e
-          docker pull ${{ steps.vars.outputs.agentImage }}
-          docker pull ${{ steps.vars.outputs.operatorImage }}
-          docker pull ${{ steps.vars.outputs.rthooksImage }}
-          docker rmi ${{ steps.vars.outputs.agentImage }} ${{ steps.vars.outputs.operatorImage }} ${{ steps.vars.outputs.rthooksImage }}
+          context: tetragon-rthooks test
 
   test:
-    needs: prepare
+    needs: commit-status-start
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      AGENT_IMAGE: quay.io/cilium/tetragon-ci:${{ inputs.SHA || github.sha }}
+      OPERATOR_IMAGE: quay.io/cilium/tetragon-operator-ci:${{ inputs.SHA || github.sha }}
+      RTHOOKS_IMAGE: quay.io/cilium/tetragon-rthooks-ci:${{ inputs.SHA || github.sha }}
     strategy:
         fail-fast: false
         matrix:
@@ -139,9 +78,9 @@ jobs:
         warning_on_retry: false
         command: |
           set -e
-          docker pull ${{ needs.prepare.outputs.agentImage }}
-          docker pull ${{ needs.prepare.outputs.operatorImage }}
-          docker pull ${{ needs.prepare.outputs.rthooksImage }}
+          docker pull ${{ env.AGENT_IMAGE }}
+          docker pull ${{ env.OPERATOR_IMAGE }}
+          docker pull ${{ env.RTHOOKS_IMAGE }}
 
 
     - name: Run e2e Tests
@@ -149,9 +88,9 @@ jobs:
         cd go/src/github.com/cilium/tetragon
         make e2e-test-minikube E2E_BUILD_IMAGES=0 \
         MINIKUBE_CONTAINER_RUNTIME=${{ matrix.cri }} \
-        E2E_AGENT=${{ needs.prepare.outputs.agentImage }} \
-        E2E_OPERATOR=${{ needs.prepare.outputs.operatorImage }} \
-        E2E_RTHOOKS=${{ needs.prepare.outputs.rthooksImage }} \
+        E2E_AGENT=${{ env.AGENT_IMAGE }} \
+        E2E_OPERATOR=${{ env.OPERATOR_IMAGE }} \
+        E2E_RTHOOKS=${{ env.RTHOOKS_IMAGE }} \
         EXTRA_TESTFLAGS="-args -v=4"
 
 
@@ -167,11 +106,11 @@ jobs:
     name: Post Job Results
     if: ${{ always() }}
     needs:
-      - prepare
       - test
     permissions:
       statuses: write
     uses: ./.github/workflows/common-post-jobs.yml
     with:
       sha: ${{ inputs.SHA || github.sha }}
-      success: ${{ needs.prepare.result == 'success' && needs.test.result == 'success' }}
+      context: tetragon-rthooks test
+      success: ${{ needs.test.result == 'success' }}

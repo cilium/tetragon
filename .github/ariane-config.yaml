@@ -5,10 +5,7 @@ triggers:
   /default\s*:
     workflows: &test-workflows
       - ariane-ci.yaml
-      - build-images-ci.yml
-      - run-e2e-tests.yaml
-      - integration-test.yaml
-      - tetragon-rthook-pr.yaml
+      - images-pipeline-ci.yml
   /test\s*:
     workflows: *test-workflows
 
@@ -21,15 +18,6 @@ workflows:
     # workflows. This is normally not the case, so explicitly opt-in to all
     # changes.
     paths-regex: .*
-  build-images-ci.yml:
-    paths-regex: .*
-    paths-ignore-regex: ^docs/
-  run-e2e-tests.yaml:
-    paths-regex: .*
-    paths-ignore-regex: ^docs/
-  integration-test.yaml:
-    paths-regex: .*
-    paths-ignore-regex: ^docs/
-  tetragon-rthook-pr.yaml:
+  images-pipeline-ci.yml:
     paths-regex: .*
     paths-ignore-regex: ^docs/

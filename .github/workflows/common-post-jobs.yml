@@ -11,6 +11,11 @@ on:
         description: "Whether all jobs in the calling workflow completed successfully."
         required: true
         type: boolean
+      context:
+        description: "Commit status context. Defaults to the name of the calling workflow."
+        required: false
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -23,10 +28,12 @@ jobs:
       statuses: write
     steps:
       - name: Set final commit status
-        uses: cilium/actions/set-commit-status@687b48a0547e534dd7270d5069a5ab7967c0e907 # main
+        # TODO: testing cilium/actions#6, pin to cilium/actions main once merged.
+        uses: dangome3/actions/set-commit-status@e7f9ccb098a156acd0e77a7acc54508381e1050f # pr/dangome/allow-to-set-custom-status-context
         with:
           sha: ${{ inputs.sha }}
           status: ${{ inputs.success && 'success' || 'failure' }}
+          context: ${{ inputs.context }}
 
   fail-workflow:
     if: ${{ inputs.success == false }}
