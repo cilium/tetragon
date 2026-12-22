@@ -4,8 +4,11 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/cilium/tetragon/pkg/defaults"
 	"github.com/cilium/tetragon/pkg/logger"
 	"github.com/cilium/tetragon/pkg/logger/logfields"
 	"github.com/cilium/tetragon/pkg/option"
@@ -22,11 +25,24 @@ var (
 	}
 )
 
+func detectTetragonLib() string {
+	// Prefers installed BPF objects over a local build.
+	for _, dir := range []string{defaults.DefaultTetragonLib, defaults.DefaultDevTetragonLib} {
+		// bpf_execve_event.o is part of the base sensor and should be there
+		info, err := os.Stat(filepath.Join(dir, "bpf_execve_event.o"))
+		if err == nil && info.Mode().IsRegular() {
+			return dir
+		}
+	}
+	return defaults.DefaultTetragonLib
+}
+
 func readConfigSettings(defaultConfDir string, defaultConfDropIn string, dropInsDir []string) {
 	viper.SetEnvPrefix("tetragon")
 	replacer := strings.NewReplacer("-", "_")
 	viper.SetEnvKeyReplacer(replacer)
 	viper.AutomaticEnv()
+	viper.SetDefault(option.KeyHubbleLib, detectTetragonLib())
 
 	// First set default conf file and format
 	viper.SetConfigName("tetragon")

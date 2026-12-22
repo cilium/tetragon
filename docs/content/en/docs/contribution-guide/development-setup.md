@@ -55,13 +55,15 @@ make tetragon tetragon-bpf tetra
 You should now have a `./tetragon` binary, which can be run as follows:
 
 ```shell
-sudo ./tetragon --bpf-lib bpf/objs
+sudo ./tetragon
 ```
 
 Notes:
 
-1. The `--bpf-lib` flag tells Tetragon where to look for its compiled BPF
-   programs (which were built in the `make` step above).
+1. Tetragon looks for compiled BPF programs in `/var/lib/tetragon/` first, then
+   in `bpf/objs` relative to the working directory. To force use your local
+   build when installed objects are present, pass an explicit `--bpf-lib
+   bpf/objs`.
 
 2. If Tetragon fails with an error `"BTF discovery: candidate btf file does not
    exist"`, then make sure that your kernel support [BTF](#btf-requirement),
