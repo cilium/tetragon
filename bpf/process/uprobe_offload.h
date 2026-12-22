@@ -16,7 +16,10 @@ struct reg_assignment {
 	__u64 off;
 };
 
-#if defined(GENERIC_UPROBE)
+/* The entry program applies the register assignments of Override and Set, and
+ * the return program those of an Override in matchReturnActions.
+ */
+#if defined(GENERIC_UPROBE) || defined(GENERIC_URETPROBE)
 
 #define REGS_MAX   18
 #define SOPATH_MAX 128
@@ -51,7 +54,8 @@ struct {
 } regs_map SEC(".maps");
 
 // uprobe_dyn uses `regs_map`; import it after the map has been declared.
-#ifdef __V61_BPF_PROG
+// Only the entry program loads a dynamic SO.
+#if defined(__V61_BPF_PROG) && defined(GENERIC_UPROBE)
 
 volatile const __u8 DYNAMIC_SO_ENABLED;
 
@@ -77,7 +81,7 @@ FUNC_INLINE bool uprobe_dyn_pending(struct pt_regs *ctx, __u32 *sym_id)
 	return false;
 }
 
-#endif /* __V61_BPF_PROG */
+#endif /* __V61_BPF_PROG && GENERIC_UPROBE */
 
 #define CEL_VALS_MAX  8
 #define CEL_VALS_MASK (CEL_VALS_MAX - 1)
@@ -219,5 +223,5 @@ out:
 		map_delete_elem(&sleepable_offload, &id);
 	return ret;
 }
-#endif /* GENERIC_UPROBE */
+#endif /* GENERIC_UPROBE || GENERIC_URETPROBE */
 #endif /* __UPROBE_OFFLOAD_H__ */

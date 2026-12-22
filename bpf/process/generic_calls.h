@@ -1005,15 +1005,6 @@ cel_eval_assignments(struct offload_data *d, struct msg_generic_kprobe *e, __u32
 }
 #endif /* GENERIC_UPROBE && __V61_BPF_PROG */
 
-#ifdef GENERIC_URETPROBE
-FUNC_INLINE void do_uprobe_return_override(__s32 value)
-{
-	__u64 id = get_current_pid_tgid();
-
-	with_errmetrics(map_update_elem, &return_override, &id, &value, BPF_ANY);
-}
-#endif
-
 /**
  * do_action - Execute the action at index i in the action array.
  *
@@ -1104,18 +1095,19 @@ do_action(void *ctx, __u32 i, struct selector_action *actions, bool *post, bool 
 	case ACTION_OVERRIDE:
 		error = actions->act[++i];
 		if (enforce_mode) {
-#if defined(GENERIC_UPROBE)
+#if defined(GENERIC_UPROBE) || defined(GENERIC_URETPROBE)
+			/* error is the selector's regs_map key, the sleepable
+			 * program applies its register assignments.
+			 */
 			struct offload_data d = { .idx = error };
 
 			/* In pre6.1 kernels this function is inlined into do_actions and
 			 * the loop here exceeds the verifier's complexity limit
 			 */
-#ifdef __V61_BPF_PROG
+#if defined(GENERIC_UPROBE) && defined(__V61_BPF_PROG)
 			cel_eval_assignments(&d, e, error);
-#endif /* __V61_BPF_PROG */
+#endif /* GENERIC_UPROBE && __V61_BPF_PROG */
 			do_uprobe_override(ctx, &d);
-#elif defined(GENERIC_URETPROBE)
-			do_uprobe_return_override(error);
 #else
 			do_override_action(error);
 #endif

@@ -104,6 +104,26 @@ func TestUretprobeOverrideNoMulti(t *testing.T) {
 	})
 }
 
+func TestUprobeSetReturn(t *testing.T) {
+	policytest.AllPolicyTests.DoObserverTest(t, "uprobe-set-return", nil)
+}
+
+func TestUprobeSetReturnNoMulti(t *testing.T) {
+	policytest.AllPolicyTests.DoObserverTest(t, "uprobe-set-return", map[string]any{
+		"DisableUprobeMulti": true,
+	})
+}
+
+func TestUretprobeOverrideRegs(t *testing.T) {
+	policytest.AllPolicyTests.DoObserverTest(t, "uretprobe-override-regs", nil)
+}
+
+func TestUretprobeOverrideRegsNoMulti(t *testing.T) {
+	policytest.AllPolicyTests.DoObserverTest(t, "uretprobe-override-regs", map[string]any{
+		"DisableUprobeMulti": true,
+	})
+}
+
 // The purpose of the GetUrl and DnsLookup tests is to check that Tetragon does
 // not crash, and instead returns an error, if a GetUrl or DnsLookup action is
 // specified in a uprobe policy.

@@ -1517,6 +1517,11 @@ func ParseMatchAction(k *KernelSelectorState, action *v1alpha1.ActionSelector, a
 				return err
 			}
 			WriteSelectorUint32(&k.data, k.UprobeRegsMapID(selIdx))
+		} else if k.uprobeReturn {
+			if err := parseReturnOverrideRegs(k, selIdx, action.ArgRegs, uint64(action.ArgError)); err != nil {
+				return err
+			}
+			WriteSelectorUint32(&k.data, k.UprobeRegsMapID(selIdx))
 		} else {
 			WriteSelectorInt32(&k.data, action.ArgError)
 		}
@@ -2216,7 +2221,22 @@ func InitKernelSelectorState(args *KernelSelectorArgs) (*KernelSelectorState, er
 
 func InitKernelReturnSelectorState(selectors []v1alpha1.KProbeSelector, returnArg *v1alpha1.KProbeArg,
 	actionArgTable *idtable.Table, listReader ValueReader, maps *KernelSelectorMaps, stateIDs map[string]StateInfo) (*KernelSelectorState, error) {
+	return initKernelReturnSelectorState(selectors, returnArg, actionArgTable, listReader, maps, stateIDs, false, 0)
+}
+
+// InitKernelUprobeReturnSelectorState is InitKernelReturnSelectorState for
+// uprobes: an Override in matchReturnActions writes registers through the
+// regs_map entries of uprobeID, like the entry Override.
+func InitKernelUprobeReturnSelectorState(selectors []v1alpha1.KProbeSelector, returnArg *v1alpha1.KProbeArg,
+	maps *KernelSelectorMaps, stateIDs map[string]StateInfo, uprobeID int) (*KernelSelectorState, error) {
+	return initKernelReturnSelectorState(selectors, returnArg, nil, nil, maps, stateIDs, true, uprobeID)
+}
+
+func initKernelReturnSelectorState(selectors []v1alpha1.KProbeSelector, returnArg *v1alpha1.KProbeArg,
+	actionArgTable *idtable.Table, listReader ValueReader, maps *KernelSelectorMaps, stateIDs map[string]StateInfo,
+	uprobeReturn bool, uprobeID int) (*KernelSelectorState, error) {
 	parse := func(k *KernelSelectorState, selector *v1alpha1.KProbeSelector, selIdx int) error {
+		k.uprobeReturn = uprobeReturn
 		// matchStates is evaluated by the entry probe only, the return
 		// probe just needs an empty section to keep the layout.
 		if err := ParseMatchStates(k, nil, nil); err != nil {
@@ -2234,7 +2254,7 @@ func InitKernelReturnSelectorState(selectors []v1alpha1.KProbeSelector, returnAr
 		return nil
 	}
 
-	return createKernelSelectorState(selectors, listReader, maps, false, 0, nil, nil, parse)
+	return createKernelSelectorState(selectors, listReader, maps, false, uprobeID, nil, nil, parse)
 }
 
 func CleanupKernelSelectorState(state *KernelSelectorState) error {

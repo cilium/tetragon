@@ -18,6 +18,9 @@ const ArgsInRegisters = 6 // Number of arguments passed by register per System V
 
 const overrideIPReg = "rip"
 
+// returnValueReg holds the return value of a function.
+const returnValueReg = "rax"
+
 var defaultOverrideRegs = []string{"rax", "rip", "rsp"}
 
 var argIndexRegisters = [ArgsInRegisters]string{"rdi", "rsi", "rdx", "rcx", "r8", "r9"}

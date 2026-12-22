@@ -6,9 +6,12 @@
 package selectors
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/cilium/tetragon/pkg/api/processapi"
+	"github.com/cilium/tetragon/pkg/asm"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 )
 
@@ -37,4 +40,45 @@ func OverrideWrittenRegs(action v1alpha1.ActionSelector) ([]string, error) {
 	}
 
 	return regs, nil
+}
+
+var ErrReturnOverrideCEL = errors.New("CEL expressions are not supported in the argRegs of a return Override")
+
+// parseReturnOverrideRegs parses the register assignments of an Override in
+// the matchReturnActions of a uprobe. The return program applies them when
+// the function returns, see uprobe_offload() in bpf/process/uprobe_offload.h.
+// Without argRegs, the return value register is set to argError, sign
+// extended to 64 bits.
+func parseReturnOverrideRegs(k *KernelSelectorState, selIdx int, values []string, errValue uint64) error {
+	if _, exists := k.regs[selIdx]; exists {
+		return errors.New("only single instance of regs action is allowed")
+	}
+
+	if len(values) == 0 {
+		values = []string{fmt.Sprintf("%s=%d", returnValueReg, errValue)}
+	}
+
+	regs := []processapi.RegAssignment{}
+	for _, val := range values {
+		if _, _, found := cutCelAssignment(val); found {
+			return fmt.Errorf("%w: '%s'", ErrReturnOverrideCEL, val)
+		}
+
+		ass, err := asm.ParseAssignment(val)
+		if err != nil {
+			return err
+		}
+
+		regs = append(regs, processapi.RegAssignment{
+			Type:    ass.Type,
+			Src:     ass.Src,
+			Dst:     ass.Dst,
+			SrcSize: ass.SrcSize,
+			DstSize: ass.DstSize,
+			Off:     ass.Off,
+		})
+	}
+
+	k.regs[selIdx] = regs
+	return nil
 }
