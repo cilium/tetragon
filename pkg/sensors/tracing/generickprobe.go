@@ -23,7 +23,7 @@ import (
 	ciliumbtf "github.com/cilium/ebpf/btf"
 	lru "github.com/hashicorp/golang-lru/v2"
 
-	"github.com/cilium/tetragon/pkg/selectors/feats"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 
 	tetragon "github.com/cilium/tetragon/api/v1/tetragon"
 	tetragonapi "github.com/cilium/tetragon/pkg/api"
@@ -91,6 +91,20 @@ func init() {
 		Match: selectors.HasOverride,
 		Feats: []bpf.FeatureProbe{bpf.FmodRetFeature},
 	})
+	registerKprobeHookFeatureRules(sectionKprobes)
+}
+
+// registerKprobeHookFeatureRules registers the hook rules common to the
+// kprobes and the fentries, both added by addKprobe.
+func registerKprobeHookFeatureRules(section string) {
+	feats.RegisterHookFeatureRule(section, feats.HookFeatureRule{
+		Desc:  "returnArgAction",
+		Match: func(spec any) bool { return spec.(*v1alpha1.KProbeSpec).ReturnArgAction != "" },
+		Feats: []bpf.FeatureProbe{feats.LargeProgsEnabledFeature},
+	})
+	feats.RegisterHookFeatureRule(section, resolveHookFeatureRule(func(kp *v1alpha1.KProbeSpec) [][]v1alpha1.KProbeArg {
+		return [][]v1alpha1.KProbeArg{kp.Args, kp.Data}
+	}))
 }
 
 // isSecurityKprobe reports whether spec is a kprobe on a security_ function,
@@ -390,7 +404,7 @@ func validateOverride(
 	isSecurityFunc := strings.HasPrefix(funcName, "security_")
 
 	// Required bpf features (fmod_ret for security_ hooks, bpf_override_return
-	// for syscalls) are validated by SelectorsObj.Validate.
+	// for syscalls) are validated with the policy, see feats.PolicyFeatures.Validate.
 	if isSecurityFunc {
 		// fmod_ret only skips the function when the program returns non-zero,
 		// so an argError of 0 would let the function run as if not overridden.
@@ -662,18 +676,11 @@ func createGenericKprobeSensor(
 	dups := NewDupInstance()
 
 	for i := range kprobes {
-		// Selectors macros are expanded in PolicyHandler, so actions added by
-		// macros are rejected too.
+		// Selectors macros are expanded before the policy handlers run, so
+		// actions added by macros are rejected too.
 		// TODO support enforcement for fentries
 		if isFentry(typ) && selectors.HasEnforcementAction(kprobes[i].Selectors) {
 			return nil, ErrFentryEnforcement
-		}
-		section := sectionKprobes
-		if fentry {
-			section = sectionFentries
-		}
-		if err := feats.ParseSelectorsObj(section, &kprobes[i], kprobes[i].Selectors).Validate(); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 		if err := validateReturnArgsActions(kprobes[i].Selectors); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
@@ -804,9 +811,6 @@ func addKprobe(funcName string, instance InstanceID, f *v1alpha1.KProbeSpec, in 
 	eventConfig.PolicyID = uint32(in.policyID)
 	eventConfig.SelStatsBase = in.selStatsBase
 	if len(f.ReturnArgAction) > 0 {
-		if !config.EnableLargeProgs() {
-			return errFn(errors.New("ReturnArgAction requires kernel >=5.3"))
-		}
 		actionID := selectors.ActionTypeFromString(f.ReturnArgAction)
 		if actionID == selectors.ActionTypeInvalid {
 			return errFn(fmt.Errorf("ReturnArgAction type '%s' unsupported", f.ReturnArgAction))
@@ -863,9 +867,6 @@ func addKprobe(funcName string, instance InstanceID, f *v1alpha1.KProbeSpec, in 
 				return fmt.Errorf("error: Failed to retrieve register argument '%s'", a.Resolve)
 			}
 		} else if a.Resolve != "" && j < api.EventConfigMaxArgs {
-			if !bpf.HasProgramLargeSize() {
-				return errors.New("error: Resolve flag can't be used for your kernel version. Please update to version 5.4 or higher or disable Resolve flag")
-			}
 			lastBTFType, btfArg, err := resolveBTFArg(f.Call, a, false)
 			if err != nil {
 				return fmt.Errorf("error on hook %q for index %d : %w", f.Call, a.Index, err)
@@ -999,12 +1000,6 @@ func addKprobe(funcName string, instance InstanceID, f *v1alpha1.KProbeSpec, in 
 	// Write attributes into BTF ptr for use with load
 	if !setRetprobe {
 		setRetprobe = f.Return
-	}
-
-	// The fexit program reads the return value with bpf_get_func_ret, so
-	// it fails to load without it.
-	if in.fentry && setRetprobe && !bpf.HasGetFuncRetHelper() {
-		return errFn(errors.New("fentry return probes (return: true or a returnCopy argument) require the bpf_get_func_ret helper (kernel >= 5.17)"))
 	}
 
 	if f.Syscall {

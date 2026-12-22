@@ -15,6 +15,7 @@ import (
 	ebtf "github.com/cilium/ebpf/btf"
 
 	api "github.com/cilium/tetragon/pkg/api/tracingapi"
+	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/btf"
 	conf "github.com/cilium/tetragon/pkg/config"
 	"github.com/cilium/tetragon/pkg/constants"
@@ -24,6 +25,7 @@ import (
 	"github.com/cilium/tetragon/pkg/logger/logfields"
 	"github.com/cilium/tetragon/pkg/selectors"
 	"github.com/cilium/tetragon/pkg/sensors/program"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 )
 
 type genericStackTraceData struct {
@@ -181,6 +183,45 @@ func hasCurrentTaskSource(arg *v1alpha1.KProbeArg) bool {
 
 func hasPtRegsSource(arg *v1alpha1.KProbeArg) bool {
 	return arg.Source == "pt_regs"
+}
+
+// anyArg returns true if fn returns true for any of the arguments of lists.
+func anyArg(fn func(arg *v1alpha1.KProbeArg) bool, lists ...[]v1alpha1.KProbeArg) bool {
+	for _, args := range lists {
+		for i := range args {
+			if fn(&args[i]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasBTFResolve returns true if arg is resolved through BTF, i.e. it has a
+// resolve path and its source is not a pt_regs register.
+func hasBTFResolve(arg *v1alpha1.KProbeArg) bool {
+	return arg.Resolve != "" && !hasPtRegsSource(arg)
+}
+
+// isUserStringArg returns true if arg is a string the BPF program reads from
+// user memory with the bpf_copy_from_user_str kfunc, according to its spec
+// type. Arguments resolved through BTF get their type from it, which is only
+// known when the hook is added.
+func isUserStringArg(arg *v1alpha1.KProbeArg) bool {
+	return !hasBTFResolve(arg) && generictypes.GenericTypeFromString(arg.Type) == generictypes.GenericStringType
+}
+
+// resolveHookFeatureRule returns the rule of a section whose arguments
+// resolved through BTF need large programs. args returns the argument lists
+// of a hook spec of the section, a *T.
+func resolveHookFeatureRule[T any](args func(spec *T) [][]v1alpha1.KProbeArg) feats.HookFeatureRule {
+	return feats.HookFeatureRule{
+		Desc: "resolve on an argument",
+		Match: func(spec any) bool {
+			return anyArg(hasBTFResolve, args(spec.(*T))...)
+		},
+		Feats: []bpf.FeatureProbe{bpf.LargeProgsFeature},
+	}
 }
 
 func resolveBTFType(arg *v1alpha1.KProbeArg, ty ebtf.Type) (*ebtf.Type, [api.MaxBTFArgDepth]api.ConfigBTFArg, error) {

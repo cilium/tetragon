@@ -745,7 +745,7 @@ func TestUprobeArgsWithAddress(t *testing.T) {
 }
 
 func uprobePreloadArgs(t *testing.T, arg_idx int, arg_value string) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 
@@ -924,7 +924,7 @@ func TestUprobeIntArgMatchNot(t *testing.T) {
 }
 
 func TestUprobeStringArgMatch(t *testing.T) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 	err := uprobeArgsMatch(t, "uprobe_test_lib_string_arg", "string", "Equal", []string{"hello world!"}, false)
@@ -932,7 +932,7 @@ func TestUprobeStringArgMatch(t *testing.T) {
 }
 
 func TestUprobeStringArgMatchNot(t *testing.T) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 	err := uprobeArgsMatch(t, "uprobe_test_lib_string_arg", "string", "Equal", []string{"hi world!"}, true)
@@ -940,7 +940,7 @@ func TestUprobeStringArgMatchNot(t *testing.T) {
 }
 
 func TestUprobeStringArgEmptyEqualMatch(t *testing.T) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 	err := uprobeArgsMatch(t, "uprobe_test_lib_string_arg_empty", "string", "Equal", []string{"", "other"}, false)
@@ -948,7 +948,7 @@ func TestUprobeStringArgEmptyEqualMatch(t *testing.T) {
 }
 
 func TestUprobeStringArgEmptyNotEqualMatch(t *testing.T) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 	err := uprobeArgsMatch(t, "uprobe_test_lib_string_arg_empty", "string", "NotEqual", []string{"val1", "val2"}, false)
@@ -956,7 +956,7 @@ func TestUprobeStringArgEmptyNotEqualMatch(t *testing.T) {
 }
 
 func TestUprobeStringArgEmptyEqualNotMatch(t *testing.T) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 	err := uprobeArgsMatch(t, "uprobe_test_lib_string_arg_empty", "string", "Equal", []string{"val1", "val2"}, true)
@@ -964,7 +964,7 @@ func TestUprobeStringArgEmptyEqualNotMatch(t *testing.T) {
 }
 
 func TestUprobeStringArgEmptyNotEqualNotMatch(t *testing.T) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 	err := uprobeArgsMatch(t, "uprobe_test_lib_string_arg_empty", "string", "NotEqual", []string{"", "other"}, true)
@@ -972,10 +972,10 @@ func TestUprobeStringArgEmptyNotEqualNotMatch(t *testing.T) {
 }
 
 func TestUprobeStringArgSubstringMax(t *testing.T) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
-	if !bpf.HasKfunc("bpf_strnstr") {
+	if !bpf.HasSubStringKfunc() {
 		t.Skip("skipping, no bpf_strnstr kfunc in kernel")
 	}
 
@@ -1174,7 +1174,7 @@ spec:
 }
 
 func TestUprobeNULLStringAndReturnArg(t *testing.T) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("this test requires bpf_copy_from_user_str kfunc support")
 	}
 
@@ -1249,7 +1249,7 @@ func TestUprobeSleepableOffloadMapConfigWithMax(t *testing.T) {
 }
 
 func testUprobeSleepableMapsConfig(t *testing.T, mapName string, withMax bool) {
-	if !bpf.HasKfunc("bpf_copy_from_user_str") {
+	if !bpf.HasCopyFromUserStr() {
 		t.Skip("skipping, no string preload support")
 	}
 	if runtime.GOARCH == "arm64" {
