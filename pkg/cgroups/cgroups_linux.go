@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -729,10 +730,77 @@ func HostCgroupRoot() (string, error) {
 	return "", fmt.Errorf("failed to set cgroup root: %w", err)
 }
 
+func readCgroupFile(cgroupFile, targetNamespace string) ([]byte, error) {
+	currentInfo, err := os.Stat("/proc/self/ns/cgroup")
+	if err != nil {
+		return nil, err
+	}
+	target, err := os.Open(targetNamespace)
+	if err != nil {
+		return nil, err
+	}
+	defer target.Close()
+	targetInfo, err := target.Stat()
+	if err != nil {
+		return nil, err
+	}
+	// Fast path: we run in same cgroup ns, we can just use the cgroup path
+	if os.SameFile(currentInfo, targetInfo) {
+		return os.ReadFile(cgroupFile)
+	}
+
+	// Slow path: we need to nsenter the cgroup ns to read the cgroup path
+	return readCgroupFileInNamespace(cgroupFile, target)
+}
+
+func readCgroupFileInNamespace(cgroupFile string, target *os.File) ([]byte, error) {
+	type result struct {
+		data []byte
+		err  error
+	}
+	resultChan := make(chan result)
+	// We use a goroutine to isolate the cgroup namespace switch, if the
+	// restoration of the previous cgroup namespace fails, the OS thread
+	// associated with the goroutine is terminated by the runtime
+	go func() {
+		var res result
+		defer func() { resultChan <- res }()
+
+		runtime.LockOSThread()
+		restored := true
+		defer func() {
+			// If restoration failed, exiting while locked retires the OS thread.
+			if restored {
+				runtime.UnlockOSThread()
+			}
+		}()
+
+		original, err := os.Open("/proc/thread-self/ns/cgroup")
+		if err != nil {
+			res.err = err
+			return
+		}
+		defer original.Close()
+
+		if err := unix.Setns(int(target.Fd()), unix.CLONE_NEWCGROUP); err != nil {
+			res.err = fmt.Errorf("enter cgroup namespace %s: %w", target.Name(), err)
+			return
+		}
+		res.data, res.err = os.ReadFile(cgroupFile)
+		if err := unix.Setns(int(original.Fd()), unix.CLONE_NEWCGROUP); err != nil {
+			restored = false
+			res.data = nil
+			res.err = errors.Join(res.err, fmt.Errorf("restore cgroup namespace: %w", err))
+		}
+	}()
+	res := <-resultChan
+	return res.data, res.err
+}
+
 // CgroupIDFromPID returns the cgroup id for a given pid.
 func CgroupIDFromPID(pid uint32) (uint64, error) {
 	cgroupFile := fmt.Sprintf("%s/%d/cgroup", option.Config.ProcFS, pid)
-	data, err := os.ReadFile(cgroupFile)
+	data, err := readCgroupFile(cgroupFile, filepath.Join(option.Config.ProcFS, "1/ns/cgroup"))
 	if err != nil {
 		return 0, err
 	}
