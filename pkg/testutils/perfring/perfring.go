@@ -110,7 +110,7 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 	// This means we can handle the events sequentially by reading from the
 	// queue, avoiding issues of handling events concurrently.
 	type testEvent struct {
-		RawSample    *[]byte
+		RawSample    []byte
 		ComplChecker *testsensor.CompletionChecker
 		Ctx          context.Context
 		CancelFunc   context.CancelFunc
@@ -119,59 +119,42 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 	eventsQueue := make(chan *testEvent, 65536) // arbitrary size for tests
 
 	var wg sync.WaitGroup
-	wg.Add(1)
 	ctxPerfRing, cancelPerfRing := context.WithCancel(ctx)
 	defer wg.Wait()
 
-	go func() {
-		defer wg.Done()
-
-		complChecker := testsensor.NewCompletionChecker()
-
-		for ctxPerfRing.Err() == nil {
-			record, err := perfReader.Read()
-			if err != nil {
-				if ctxPerfRing.Err() == nil && !errors.Is(err, os.ErrClosed) {
-					errChan <- fmt.Errorf("error reading perfring data: %w", err)
-				}
-				break
-			}
-
-			if complChecker.Done() || ctxPerfRing.Err() != nil {
-				break
-			}
-
-			if len(record.RawSample) > 0 {
-				eventsQueue <- &testEvent{&record.RawSample, complChecker, ctxPerfRing, cancelPerfRing}
-			}
-		}
-	}()
-
-	var ctxBPFRing context.Context
-	var cancelBPFRing context.CancelFunc
-	if useBPFRingBuffer {
-		// Service the BPF ring buffer.
-		ctxBPFRing, cancelBPFRing = context.WithCancel(ctx)
+	startReader := func(name string, streamCtx context.Context, cancelStream context.CancelFunc, readSample func() ([]byte, error)) {
 		wg.Go(func() {
 			complChecker := testsensor.NewCompletionChecker()
 
-			for ctxBPFRing.Err() == nil {
-				record, err := ringBufReader.Read()
+			for streamCtx.Err() == nil {
+				sample, err := readSample()
 				if err != nil {
-					if ctxBPFRing.Err() == nil && !errors.Is(err, os.ErrClosed) {
-						errChan <- fmt.Errorf("error reading ringbuf data: %w", err)
+					if streamCtx.Err() == nil && !errors.Is(err, os.ErrClosed) {
+						errChan <- fmt.Errorf("error reading %s data: %w", name, err)
 					}
-					break
+					return
 				}
-
-				if complChecker.Done() || ctxBPFRing.Err() != nil {
-					break
+				if complChecker.Done() || streamCtx.Err() != nil {
+					return
 				}
-
-				if len(record.RawSample) > 0 {
-					eventsQueue <- &testEvent{&record.RawSample, complChecker, ctxBPFRing, cancelBPFRing}
+				if len(sample) > 0 {
+					eventsQueue <- &testEvent{sample, complChecker, streamCtx, cancelStream}
 				}
 			}
+		})
+	}
+
+	startReader("perfring", ctxPerfRing, cancelPerfRing, func() ([]byte, error) {
+		record, err := perfReader.Read()
+		return record.RawSample, err
+	})
+	var ctxBPFRing context.Context
+	var cancelBPFRing context.CancelFunc
+	if useBPFRingBuffer {
+		ctxBPFRing, cancelBPFRing = context.WithCancel(ctx)
+		startReader("ringbuf", ctxBPFRing, cancelBPFRing, func() ([]byte, error) {
+			record, err := ringBufReader.Read()
+			return record.RawSample, err
 		})
 	}
 
@@ -183,7 +166,7 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 	for {
 		select {
 		case event := <-eventsQueue:
-			_, events, handlerErr := observer.HandlePerfData(*event.RawSample)
+			_, events, handlerErr := observer.HandlePerfData(event.RawSample)
 			if handlerErr != nil {
 				errChan <- fmt.Errorf("error handling ringbuf data: %w", handlerErr)
 				break
