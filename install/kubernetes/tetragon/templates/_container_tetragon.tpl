@@ -101,8 +101,11 @@
   startupProbe:
   {{- toYaml .Values.tetragon.startupProbe | nindent 4 }}
 {{- else if .Values.tetragon.healthGrpc.enabled }}
+  {{- /* Loading BPF programs can take minutes, and a restart starts it over. */}}
   startupProbe:
      timeoutSeconds: 60
+     periodSeconds: 10
+     failureThreshold: 60
      grpc:
       port: {{ .Values.tetragon.healthGrpc.port | int64 }}
       service: "startup"
