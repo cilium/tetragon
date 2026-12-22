@@ -107,9 +107,8 @@ func NewKsyms(procfs string) (*Ksyms, error) {
 	var ksyms Ksyms
 	s := bufio.NewScanner(file)
 	needsSort := false
-	fnAddr0Warned := false
 	hasNonZeroFn := false
-	hasUndefWeakModSym := false
+	firstZeroFn := ""
 	firstUndefWeakModSym := ""
 	kptrRestrict := getKptrRestrict(procfs)
 
@@ -130,31 +129,19 @@ func NewKsyms(procfs string) (*Ksyms, error) {
 		sym.ty = fields[1]
 		sym.name = fields[2]
 
-		// check if this symbol is part of a kmod
-		if sym.isFunction() && len(fields) >= 4 {
-			sym.kmod = strings.Trim(fields[3], "[]")
-		}
-
 		if sym.isFunction() {
-			if sym.addr != 0 {
+			if len(fields) >= 4 {
+				sym.kmod = strings.Trim(fields[3], "[]")
+			}
+			switch {
+			case sym.addr != 0:
 				hasNonZeroFn = true
-			} else if sym.isUndefWeakModSym() {
-				hasUndefWeakModSym = true
+			case sym.isUndefWeakModSym():
 				if firstUndefWeakModSym == "" {
 					firstUndefWeakModSym = sym.name
 				}
-			} else if !fnAddr0Warned {
-				fnAddr0Warned = true
-				// If we either failed to read kptr_restrict value,
-				// or we read 2, try to proceed anyway.
-				if kptrRestrict == kptrRestrictUnknown || kptrRestrict == kptrRestrictStrict {
-					ksyms.fnAddrDenied = true
-					logger.GetLogger().Warn(fmt.Sprintf("function %s reported at address 0", sym.name), "kptr_restrict", kptrRestrict)
-				} else {
-					// If address is 0 and kptr_restrict is either 0 or 1, error out.
-					err = fmt.Errorf("function %s reported at address 0, insufficient permissions? kptr_restrict: %d", sym.name, kptrRestrict)
-					break
-				}
+			case firstZeroFn == "":
+				firstZeroFn = sym.name
 			}
 		}
 
@@ -172,31 +159,39 @@ func NewKsyms(procfs string) (*Ksyms, error) {
 		err = s.Err()
 	}
 
-	if err == nil && hasUndefWeakModSym {
-		if !hasNonZeroFn && !fnAddr0Warned {
+	if err == nil {
+		zeroFn := firstZeroFn
+		if zeroFn == "" && !hasNonZeroFn {
+			zeroFn = firstUndefWeakModSym
+		}
+		if zeroFn != "" {
+			// If we either failed to read kptr_restrict value,
+			// or we read 2, try to proceed anyway.
 			if kptrRestrict == kptrRestrictUnknown || kptrRestrict == kptrRestrictStrict {
 				ksyms.fnAddrDenied = true
-				logger.GetLogger().Warn(fmt.Sprintf("function %s reported at address 0", firstUndefWeakModSym), "kptr_restrict", kptrRestrict)
+				logger.GetLogger().Warn(fmt.Sprintf("function %s reported at address 0", zeroFn), "kptr_restrict", kptrRestrict)
 			} else {
-				err = fmt.Errorf("function %s reported at address 0, insufficient permissions? kptr_restrict: %d", firstUndefWeakModSym, kptrRestrict)
+				err = fmt.Errorf("function %s reported at address 0, insufficient permissions? kptr_restrict: %d", zeroFn, kptrRestrict)
 			}
-		} else if hasNonZeroFn {
-			// Real kernel addresses are visible, so zero-address weak module
-			// symbols are undefined weak references; drop them so they do not
-			// pollute GetFnOffset or IsAvailable.
-			filtered := ksyms.table[:0]
-			needsSort = false
-			for _, sym := range ksyms.table {
-				if sym.isUndefWeakModSym() {
-					continue
-				}
-				if !needsSort && len(filtered) > 0 && filtered[len(filtered)-1].addr > sym.addr {
-					needsSort = true
-				}
-				filtered = append(filtered, sym)
-			}
-			ksyms.table = filtered
 		}
+	}
+
+	if err == nil && hasNonZeroFn && firstUndefWeakModSym != "" {
+		// Real kernel addresses are visible, so zero-address weak module
+		// symbols are undefined weak references; drop them so they do not
+		// pollute GetFnOffset or IsAvailable.
+		filtered := ksyms.table[:0]
+		needsSort = false
+		for _, sym := range ksyms.table {
+			if sym.isUndefWeakModSym() {
+				continue
+			}
+			if !needsSort && len(filtered) > 0 && filtered[len(filtered)-1].addr > sym.addr {
+				needsSort = true
+			}
+			filtered = append(filtered, sym)
+		}
+		ksyms.table = filtered
 	}
 
 	if err != nil {
