@@ -349,6 +349,28 @@ func followChildrenTestPolicy(binary string) tracingpolicy.GenericTracingPolicy 
 	}
 }
 
+func followChildrenMapCounts(t *testing.T, hash *ebpf.Map, path string) (int, int) {
+	t.Helper()
+
+	var key execvemap.ExecveKey
+	var val execvemap.ExecveValue
+	found, marked := 0, 0
+	iter := hash.Iterate()
+	for iter.Next(&key, &val) {
+		if unix.ByteSliceToString(val.Binary.Path[:]) != path {
+			continue
+		}
+		found++
+		if val.Binary.MBSet == 1 {
+			marked++
+		} else {
+			require.Zero(t, val.Binary.MBSet, "unexpected Binary.MBSet")
+		}
+	}
+	require.NoError(t, iter.Err())
+	return found, marked
+}
+
 // We verify that followChildren works also for process that was started before
 // the policy was loaded, we do following steps:
 //   - execute follow_children_1 binary, which forks a child and waits for
@@ -384,26 +406,15 @@ func TestMatchBinariesFollowChildrenBeforePolicy(t *testing.T) {
 		t.Fatalf("failed to run command %s: %v", cmd, err)
 	}
 
-	var (
-		key   execvemap.ExecveKey
-		val   execvemap.ExecveValue
-		found int
-	)
-
 	hash, err := openMap("execve_map")
 	require.NoError(t, err, "failed to open execve_map")
 	defer hash.Close()
 
 	// Check that all "follow_children_1" processes are updated. Let's wait (maximum 2 seconds)
 	// before "follow_children_1" fork-ed the children to be sure all of them started.
+	var found int
 	for range 20 {
-		found = 0
-		iter := hash.Iterate()
-		for iter.Next(&key, &val) {
-			if unix.ByteSliceToString(val.Binary.Path[:]) == fc_1 {
-				found++
-			}
-		}
+		found, _ = followChildrenMapCounts(t, hash, fc_1)
 		if found >= 2 {
 			break
 		}
@@ -445,13 +456,7 @@ func TestMatchBinariesFollowChildrenBeforePolicy(t *testing.T) {
 
 	// Check that "follow_children_1" process is updated with new mbset bit.
 	for range 20 {
-		found = 0
-		iter := hash.Iterate()
-		for iter.Next(&key, &val) {
-			if unix.ByteSliceToString(val.Binary.Path[:]) == fc_1 && val.Binary.MBSet == 1 {
-				found++
-			}
-		}
+		_, found = followChildrenMapCounts(t, hash, fc_1)
 		if found != 0 {
 			break
 		}
@@ -464,13 +469,8 @@ func TestMatchBinariesFollowChildrenBeforePolicy(t *testing.T) {
 	err = sm.Manager.DeleteTracingPolicy(ctx, "match-binaries", "", tp.TpDomain())
 	require.NoError(t, err)
 
-	// Check that all "forks" processes are updated
-	iter := hash.Iterate()
-	for iter.Next(&key, &val) {
-		if unix.ByteSliceToString(val.Binary.Path[:]) == fc_1 {
-			require.Equal(t, uint64(0), val.Binary.MBSet, "Binary.MBSet_0")
-		}
-	}
+	_, marked := followChildrenMapCounts(t, hash, fc_1)
+	require.Zero(t, marked, "marked helper processes after policy removal")
 
 	// "forks" is terminated via .Cleanup above
 }
