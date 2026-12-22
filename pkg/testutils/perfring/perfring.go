@@ -81,30 +81,36 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 	if err != nil {
 		t.Fatalf("creating perf array reader failed: %v", err)
 	}
-
 	useBPFRingBuffer := cfg.EnableV511Progs() && !option.Config.UsePerfRingBuffer
 	ringBufMapName := filepath.Join(bpf.MapPrefixPath(), base.RingBufMapName)
 	var ringBufMap *ebpf.Map
 	var ringBufReader *ringbuf.Reader
+	var wg sync.WaitGroup
+	readerCtx, cancelReaders := context.WithCancel(ctx)
+	defer func() {
+		cancelReaders()
+		perfReader.Close()
+		if ringBufReader != nil {
+			ringBufReader.Close()
+		}
+		wg.Wait()
+		if ringBufMap != nil {
+			ringBufMap.Close()
+		}
+	}()
+
 	if useBPFRingBuffer {
 		ringBufMap, err = ebpf.LoadPinnedMap(ringBufMapName, &pinOpts)
 		if err != nil {
 			t.Fatalf("opening pinned map '%s' failed: %v", ringBufMapName, err)
 		}
-		defer ringBufMap.Close()
 		ringBufReader, err = ringbuf.NewReader(ringBufMap)
 		if err != nil {
 			t.Fatalf("creating bpf ring buf reader failed: %v", err)
 		}
 	}
 
-	wgStarted.Done()
-
 	errChan := make(chan error, 2)
-	defer close(errChan)
-
-	complChan := make(chan bool, 2)
-	defer close(complChan)
 
 	// Create an events queue that both the ring buffers can send to.
 	// This means we can handle the events sequentially by reading from the
@@ -118,11 +124,8 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 
 	eventsQueue := make(chan *testEvent, 65536) // arbitrary size for tests
 
-	var wg sync.WaitGroup
-	ctxPerfRing, cancelPerfRing := context.WithCancel(ctx)
-	defer wg.Wait()
-
-	startReader := func(name string, streamCtx context.Context, cancelStream context.CancelFunc, readSample func() ([]byte, error)) {
+	startReader := func(name string, readSample func() ([]byte, error)) {
+		streamCtx, cancelStream := context.WithCancel(readerCtx)
 		wg.Go(func() {
 			complChecker := testsensor.NewCompletionChecker()
 
@@ -146,24 +149,22 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 		})
 	}
 
-	startReader("perfring", ctxPerfRing, cancelPerfRing, func() ([]byte, error) {
+	startReader("perfring", func() ([]byte, error) {
 		record, err := perfReader.Read()
 		return record.RawSample, err
 	})
-	var ctxBPFRing context.Context
-	var cancelBPFRing context.CancelFunc
 	if useBPFRingBuffer {
-		ctxBPFRing, cancelBPFRing = context.WithCancel(ctx)
-		startReader("ringbuf", ctxBPFRing, cancelBPFRing, func() ([]byte, error) {
+		startReader("ringbuf", func() ([]byte, error) {
 			record, err := ringBufReader.Read()
 			return record.RawSample, err
 		})
 	}
 
-	complChanCount := 0
-	maxComplChan := 1
+	wgStarted.Done()
+
+	readersRemaining := 1
 	if useBPFRingBuffer {
-		maxComplChan = 2
+		readersRemaining++
 	}
 	for {
 		select {
@@ -173,41 +174,22 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 			}
 			_, events, handlerErr := observer.HandlePerfData(event.RawSample)
 			if handlerErr != nil {
-				errChan <- fmt.Errorf("error handling ringbuf data: %w", handlerErr)
-				break
+				t.Fatalf("error handling ringbuf data: %v", handlerErr)
 			}
 			err = loopEvents(events, eventFn, event.ComplChecker)
 			if err != nil {
-				errChan <- fmt.Errorf("error loop event function returned: %w", err)
-				break
+				t.Fatalf("error loop event function returned: %v", err)
 			}
 			if event.ComplChecker.Done() && event.Ctx.Err() == nil {
 				event.CancelFunc()
-				complChan <- true
+				readersRemaining--
+				if readersRemaining == 0 {
+					return
+				}
 			}
 		case err := <-errChan:
-			cancelPerfRing()
-			if useBPFRingBuffer {
-				cancelBPFRing()
-			}
 			t.Fatal(err)
-		case <-complChan:
-			// Count how many ring buffer readers have completed and only close
-			// down when all have done so.
-			complChanCount++
-			if complChanCount >= maxComplChan {
-				perfReader.Close()
-				if useBPFRingBuffer {
-					ringBufReader.Close()
-				}
-				return
-			}
 		case <-ctx.Done():
-			// Wait for context cancel.
-			perfReader.Close()
-			if useBPFRingBuffer {
-				ringBufReader.Close()
-			}
 			return
 		}
 	}
