@@ -330,6 +330,25 @@ func TestMatchBinariesFollowChildrenUpdate(t *testing.T) {
 	// "forks" is terminated via .Cleanup above
 }
 
+func followChildrenTestPolicy(binary string) tracingpolicy.GenericTracingPolicy {
+	return tracingpolicy.GenericTracingPolicy{
+		Metadata: v1.ObjectMeta{Name: "match-binaries"},
+		Spec: v1alpha1.TracingPolicySpec{
+			KProbes: []v1alpha1.KProbeSpec{{
+				Call:    "sys_prctl",
+				Syscall: true,
+				Selectors: []v1alpha1.KProbeSelector{{
+					MatchBinaries: []v1alpha1.BinarySelector{{
+						Operator:       "In",
+						Values:         []string{binary},
+						FollowChildren: true,
+					}},
+				}},
+			}},
+		},
+	}
+}
+
 // We verify that followChildren works also for process that was started before
 // the policy was loaded, we do following steps:
 //   - execute follow_children_1 binary, which forks a child and waits for
@@ -357,30 +376,7 @@ func TestMatchBinariesFollowChildrenBeforePolicy(t *testing.T) {
 
 	fc_1 := testutils.RepoRootPath("contrib/tester-progs/follow_children_1")
 
-	tp := tracingpolicy.GenericTracingPolicy{
-		Metadata: v1.ObjectMeta{
-			Name: "match-binaries",
-		},
-		Spec: v1alpha1.TracingPolicySpec{
-			KProbes: []v1alpha1.KProbeSpec{
-				{
-					Call:    "sys_prctl",
-					Syscall: true,
-					Selectors: []v1alpha1.KProbeSelector{
-						{
-							MatchBinaries: []v1alpha1.BinarySelector{
-								{
-									Operator:       "In",
-									Values:         []string{fc_1},
-									FollowChildren: true,
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}
+	tp := followChildrenTestPolicy(fc_1)
 
 	// Execute follow_children_1
 	cmd := exec.Command(fc_1)
@@ -557,30 +553,7 @@ func TestMatchBinariesFollowChildrenGrandparentBeforePolicy(t *testing.T) {
 	tmpShPath := testutils.CopyExecToTemp(t, "sh")
 	fc_1 := testutils.RepoRootPath("contrib/tester-progs/follow_children_1")
 
-	tp := tracingpolicy.GenericTracingPolicy{
-		Metadata: v1.ObjectMeta{
-			Name: "match-binaries",
-		},
-		Spec: v1alpha1.TracingPolicySpec{
-			KProbes: []v1alpha1.KProbeSpec{
-				{
-					Call:    "sys_prctl",
-					Syscall: true,
-					Selectors: []v1alpha1.KProbeSelector{
-						{
-							MatchBinaries: []v1alpha1.BinarySelector{
-								{
-									Operator:       "In",
-									Values:         []string{tmpShPath},
-									FollowChildren: true,
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-	}
+	tp := followChildrenTestPolicy(tmpShPath)
 
 	// Execute sh, the trailing 'true' makes sure sh forks follow_children_1
 	// instead of exec-ing it.
