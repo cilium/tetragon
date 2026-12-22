@@ -9,6 +9,18 @@ filters as well as a set of (optional) actions to be performed if the selector f
 hook can contain up to 5 selectors. If no selectors are defined on a hook, the default action
 (`Post`, i.e., post an event) will be used.
 
+{{< note >}}
+The BPF programs process each event through a chain of tail calls, and the kernel limits that
+chain to 33 tail calls. The chain gets longer with each selector, argument, and argument filter.
+On kernels older than 5.3, some argument and filter types need an extra tail call. On kernels older
+than 6.1, resolving a `file`, `path`, `dentry`, `fd`, `linux_binprm`, or `kiocb` argument takes up
+to 10 more tail calls depending on the path depth. Events that would exceed the limit are lost,
+and their actions are skipped. To prevent this, Tetragon rejects a hook if its events can exceed the
+limit when every selector's argument filters are evaluated. For hooks with enforcement actions (for
+example, `Sigkill` or `Override`), paths count at their worst case. For other hooks, paths count at
+their minimum, and Tetragon logs a warning if deep paths can exceed the limit.
+{{< /note >}}
+
 
 Each selector comprises a set of filters:
 - [`matchArgs`](#arguments-filter): filter on the value of arguments.

@@ -379,6 +379,10 @@ func addLsm(f *v1alpha1.LsmHookSpec, instance InstanceID, in *addLsmIn) (id idta
 	eventConfig.ArgReturnCopy = int32(gt.GenericUnsetType)
 	eventConfig.Syscall = 0
 
+	if err := checkTailCalls(tailCallLsm, f.Hook, eventConfig.ArgType[:len(f.Args)], f.Selectors, f.Args, nil); err != nil {
+		return errFn(err)
+	}
+
 	// create a new entry on the table, and pass its id to BPF-side
 	// so that we can do the matching at event-generation time
 	lsmEntry := genericLsm{
