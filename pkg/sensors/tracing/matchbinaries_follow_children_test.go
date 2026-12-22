@@ -8,11 +8,9 @@ package tracing
 import (
 	"context"
 	"fmt"
-	"os"
+	"io"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -330,6 +328,44 @@ func TestMatchBinariesFollowChildrenUpdate(t *testing.T) {
 	// "forks" is terminated via .Cleanup above
 }
 
+// startFollowChildren waits for the child to fork and returns its trigger.
+func startFollowChildren(t *testing.T, ctx context.Context, cmd *exec.Cmd) func() {
+	t.Helper()
+
+	stdout, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { stdout.Close() })
+
+	stdin, err := cmd.StdinPipe()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		stdin.Close()
+		if cmd.Process != nil {
+			require.NoError(t, cmd.Wait())
+		}
+	})
+
+	require.NoError(t, cmd.Start())
+
+	stop := context.AfterFunc(ctx, func() { stdout.Close() })
+	t.Cleanup(func() { stop() })
+
+	readAck := func(message string) {
+		t.Helper()
+
+		var ack [1]byte
+		_, err := io.ReadFull(stdout, ack[:])
+		require.NoError(t, err, message)
+	}
+	readAck("waiting for follow_children_1 child")
+
+	return func() {
+		_, err := stdin.Write([]byte{1})
+		require.NoError(t, err, "triggering follow_children_1 child")
+		readAck("waiting for follow_children_1 child to execute prctl")
+	}
+}
+
 func followChildrenTestPolicy(binary string) tracingpolicy.GenericTracingPolicy {
 	return tracingpolicy.GenericTracingPolicy{
 		Metadata: v1.ObjectMeta{Name: "match-binaries"},
@@ -371,168 +407,27 @@ func followChildrenMapCounts(t *testing.T, hash *ebpf.Map, path string) (int, in
 	return found, marked
 }
 
-// We verify that followChildren works also for process that was started before
-// the policy was loaded, we do following steps:
-//   - execute follow_children_1 binary, which forks a child and waits for
-//     SIGUSR1 to execute sys_prctl
-//   - load sys_prctl policy that has followChidren filter for follow_children_1 binary
-//   - kick follow_children_1 process to execute sys_prctl
-//   - verify we got the event
+func checkFollowChildrenMap(t *testing.T, hash *ebpf.Map, path string, wantMarked int) {
+	t.Helper()
+
+	found, marked := followChildrenMapCounts(t, hash, path)
+	require.Equal(t, 2, found, "helper processes in execve_map")
+	require.Equal(t, wantMarked, marked, "marked helper processes in execve_map")
+}
+
 func TestMatchBinariesFollowChildrenBeforePolicy(t *testing.T) {
-	testutils.CaptureLog(t, logger.GetLogger())
-	ctx, cancel := context.WithTimeout(context.Background(), tus.Conf().CmdWaitTime)
-	defer cancel()
-
-	if !kernels.MinKernelVersion("5.11.0") {
-		t.Skip("Test requires 5.11 programs")
-	}
-
-	if err := observer.InitDataCache(1024); err != nil {
-		t.Fatalf("observertesthelper.InitDataCache: %s", err)
-	}
-
-	option.Config.HubbleLib = tus.Conf().TetragonLib
-	tus.LoadInitialSensor(t)
-	tus.LoadSensor(t, testsensor.GetTestSensor())
-	sm := tuo.GetTestSensorManager(t)
-
-	fc_1 := testutils.RepoRootPath("contrib/tester-progs/follow_children_1")
-
-	tp := followChildrenTestPolicy(fc_1)
-
-	// Execute follow_children_1
-	cmd := exec.Command(fc_1)
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("failed to run command %s: %v", cmd, err)
-	}
-
-	hash, err := openMap("execve_map")
-	require.NoError(t, err, "failed to open execve_map")
-	defer hash.Close()
-
-	// Check that all "follow_children_1" processes are updated. Let's wait (maximum 2 seconds)
-	// before "follow_children_1" fork-ed the children to be sure all of them started.
-	var found int
-	for range 20 {
-		found, _ = followChildrenMapCounts(t, hash, fc_1)
-		if found >= 2 {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-
-	require.Equal(t, 2, found, "found")
-
-	// Add policy
-	err = sm.Manager.AddTracingPolicy(ctx, &tp)
-	require.NoError(t, err)
-
-	// Make sure it's properly terminated
-	t.Cleanup(func() {
-		cmd.Process.Signal(syscall.Signal(2))
-		cmd.Process.Wait()
-	})
-
-	fn, err := SyscallVal("sys_prctl").Symbol()
-	require.NoError(t, err)
-
-	cnt := 0
-	eventFn := func(ev notify.Message) error {
-		if kpEvent, ok := ev.(*tracing.MsgGenericKprobeUnix); ok {
-			if kpEvent.FuncName == fn {
-				cnt++
-			}
-		}
-		return nil
-	}
-
-	ops := func() {
-		// Kick follow_children_1 to execute sys_prctl
-		cmd.Process.Signal(syscall.Signal(10))
-	}
-
-	perfring.RunTest(t, ctx, ops, eventFn)
-	require.Equal(t, 1, cnt, "single kprobe")
-
-	// Check that "follow_children_1" process is updated with new mbset bit.
-	for range 20 {
-		_, found = followChildrenMapCounts(t, hash, fc_1)
-		if found != 0 {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-
-	require.Equal(t, 1, found, "found")
-
-	// Remove policy
-	err = sm.Manager.DeleteTracingPolicy(ctx, "match-binaries", "", tp.TpDomain())
-	require.NoError(t, err)
-
-	_, marked := followChildrenMapCounts(t, hash, fc_1)
-	require.Zero(t, marked, "marked helper processes after policy removal")
-
-	// "forks" is terminated via .Cleanup above
+	testFollowChildrenBeforePolicy(t, false)
 }
 
-// childPids returns the pids of the children of pid by scanning /proc/*/stat.
-// We don't use /proc/<pid>/task/<pid>/children as it requires
-// CONFIG_PROC_CHILDREN, which is not enabled on all kernels.
-func childPids(t *testing.T, pid int) []int {
-	entries, err := os.ReadDir("/proc")
-	require.NoError(t, err)
-
-	var children []int
-	for _, e := range entries {
-		child, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
-		// processes might exit while we scan, ignore errors
-		data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", child))
-		if err != nil {
-			continue
-		}
-		// format is "pid (comm) state ppid ...", comm can contain spaces
-		// and parens so skip past the last ')'
-		stat := string(data)
-		_, after, found := strings.CutLast(stat, ")")
-		if !found {
-			continue
-		}
-		fields := strings.Fields(after)
-		if len(fields) < 2 {
-			continue
-		}
-		if ppid, err := strconv.Atoi(fields[1]); err == nil && ppid == pid {
-			children = append(children, child)
-		}
-	}
-	return children
-}
-
-// childPid returns the pid of the single child of pid, waiting (maximum 2
-// seconds) for it to show up.
-func childPid(t *testing.T, pid int) int {
-	for range 20 {
-		if children := childPids(t, pid); len(children) == 1 {
-			return children[0]
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatalf("no single child found for pid %d", pid)
-	return 0
-}
-
-// We verify that followChildren works for a process whose matching ancestor
-// is not its direct parent and that was started before the policy was loaded.
-// We do following steps:
-//   - execute sh which forks follow_children_1, which forks a child and waits
-//     for SIGUSR1 to make the child execute sys_prctl
-//   - load sys_prctl policy that has followChidren filter for the sh binary
-//   - kick follow_children_1 process to make its child execute sys_prctl
-//   - verify we got the event, which requires walking up to the grandparent
 func TestMatchBinariesFollowChildrenGrandparentBeforePolicy(t *testing.T) {
+	testFollowChildrenBeforePolicy(t, true)
+}
+
+// Verify that the policy matches a child that already exists at policy load.
+// In the grandparent case the matching binary is the shell that starts the helper.
+func testFollowChildrenBeforePolicy(t *testing.T, grandparent bool) {
+	t.Helper()
+
 	testutils.CaptureLog(t, logger.GetLogger())
 	ctx, cancel := context.WithTimeout(context.Background(), tus.Conf().CmdWaitTime)
 	defer cancel()
@@ -541,63 +436,67 @@ func TestMatchBinariesFollowChildrenGrandparentBeforePolicy(t *testing.T) {
 		t.Skip("Test requires 5.11 programs")
 	}
 
-	if err := observer.InitDataCache(1024); err != nil {
-		t.Fatalf("observertesthelper.InitDataCache: %s", err)
-	}
+	require.NoError(t, observer.InitDataCache(1024))
 
 	option.Config.HubbleLib = tus.Conf().TetragonLib
 	tus.LoadInitialSensor(t)
 	tus.LoadSensor(t, testsensor.GetTestSensor())
 	sm := tuo.GetTestSensorManager(t)
 
-	tmpShPath := testutils.CopyExecToTemp(t, "sh")
-	fc_1 := testutils.RepoRootPath("contrib/tester-progs/follow_children_1")
-
-	tp := followChildrenTestPolicy(tmpShPath)
-
-	// Execute sh, the trailing 'true' makes sure sh forks follow_children_1
-	// instead of exec-ing it.
-	cmd := exec.Command(tmpShPath, "-c", fc_1+"; true")
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("failed to run command %s: %v", cmd, err)
+	helper := testutils.RepoRootPath("contrib/tester-progs/follow_children_1")
+	matchBinary := helper
+	cmd := exec.Command(helper)
+	if grandparent {
+		matchBinary = testutils.CopyExecToTemp(t, "sh")
+		// The second command makes the shell stay alive as the grandparent.
+		cmd = exec.Command(matchBinary, "-c", `"$1"; exit $?`, matchBinary, helper)
 	}
 
-	// Wait for follow_children_1 and its child to be started.
-	fcPid := childPid(t, cmd.Process.Pid)
-	childPid(t, fcPid)
+	trigger := startFollowChildren(t, ctx, cmd)
 
-	// Make sure it's properly terminated, follow_children_1 kills its
-	// process group on SIGINT and then sh exits.
-	t.Cleanup(func() {
-		syscall.Kill(fcPid, syscall.SIGINT)
-		cmd.Wait()
-	})
+	var hash *ebpf.Map
+	if !grandparent {
+		var err error
+		hash, err = openMap("execve_map")
+		require.NoError(t, err, "failed to open execve_map")
+		defer hash.Close()
+		checkFollowChildrenMap(t, hash, helper, 0)
+	}
 
-	// Add policy
-	err := sm.Manager.AddTracingPolicy(ctx, &tp)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		sm.Manager.DeleteTracingPolicy(ctx, "match-binaries", "", tp.TpDomain())
-	})
+	tp := followChildrenTestPolicy(matchBinary)
+
+	require.NoError(t, sm.Manager.AddTracingPolicy(ctx, &tp))
+	policyLoaded := true
+	defer func() {
+		if policyLoaded {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), tus.Conf().CmdWaitTime)
+			defer cancel()
+			if err := sm.Manager.DeleteTracingPolicy(cleanupCtx, tp.TpName(), "", tp.TpDomain()); err != nil {
+				t.Errorf("deleting tracing policy: %v", err)
+			}
+		}
+	}()
 
 	fn, err := SyscallVal("sys_prctl").Symbol()
 	require.NoError(t, err)
 
 	cnt := 0
-	eventFn := func(ev notify.Message) error {
-		if kpEvent, ok := ev.(*tracing.MsgGenericKprobeUnix); ok {
-			if kpEvent.FuncName == fn {
-				cnt++
-			}
+	perfring.RunTestSync(t, ctx, trigger, func(ev notify.Message) error {
+		if kpEvent, ok := ev.(*tracing.MsgGenericKprobeUnix); ok && kpEvent.FuncName == fn {
+			cnt++
 		}
 		return nil
-	}
-
-	ops := func() {
-		// Kick follow_children_1 to make its child execute sys_prctl
-		syscall.Kill(fcPid, syscall.SIGUSR1)
-	}
-
-	perfring.RunTest(t, ctx, ops, eventFn)
+	})
+	require.NoError(t, ctx.Err(), "collecting follow_children_1 events")
 	require.Equal(t, 1, cnt, "single kprobe")
+
+	if hash != nil {
+		checkFollowChildrenMap(t, hash, helper, 1)
+	}
+
+	require.NoError(t, sm.Manager.DeleteTracingPolicy(ctx, tp.TpName(), "", tp.TpDomain()))
+	policyLoaded = false
+	if hash != nil {
+		checkFollowChildrenMap(t, hash, helper, 0)
+	}
 }
