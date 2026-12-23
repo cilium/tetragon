@@ -7,6 +7,8 @@ BASE_URL        ?= /
 # Mount site inputs individually as read-only
 DOCS_INPUTS      := $(wildcard archetypes assets config content data i18n layouts static)
 DOCS_MOUNTS      = $(foreach path,$(DOCS_INPUTS),--volume "$(CURDIR)/$(path):/src/docs/$(path):ro")
+# Example policies mounted by Hugo as assets/examples (see config/_default/hugo.toml)
+DOCS_MOUNTS     += --volume "$(abspath $(CURDIR)/../examples):/src/examples:ro"
 # Git history lets Docsy display the "last modified" indicator.
 CONTAINER_RUN    ?= "$(CONTAINER_ENGINE)" run --rm $(CONTAINER_FLAGS) $(DOCS_MOUNTS) --volume "$(abspath $(CURDIR)/..)/.git:/src/.git:ro" --workdir /src/docs
 HUGO_DOCKERFILE  ?= Dockerfile.hugo
