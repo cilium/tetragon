@@ -1361,6 +1361,7 @@ loader sensor event triggered for loaded binary/library
 | action | [KprobeAction](#tetragon-KprobeAction) |  | Action performed when the uprobe hook matched. |
 | data | [KprobeArgument](#tetragon-KprobeArgument) | repeated | Data definition of the observed uprobe. |
 | user_stack_trace | [StackTraceEntry](#tetragon-StackTraceEntry) | repeated | User-mode stack trace to the call. |
+| return_action | [KprobeAction](#tetragon-KprobeAction) |  | Action performed when the return uprobe executed. |
 
 
 
