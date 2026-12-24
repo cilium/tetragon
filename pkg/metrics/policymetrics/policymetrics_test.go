@@ -25,11 +25,12 @@ func Test_policyStatusCollector_Collect(t *testing.T) {
 	expectedMetrics := func(disabled, enabled, err, load_error, partially_enabled, skipped int) io.Reader {
 		return strings.NewReader(fmt.Sprintf(`# HELP tetragon_tracingpolicy_kernel_memory_bytes The amount of kernel memory in bytes used by policy's sensors non-shared BPF maps (memlock).
 # TYPE tetragon_tracingpolicy_kernel_memory_bytes gauge
-tetragon_tracingpolicy_kernel_memory_bytes{policy="pizza", policy_namespace=""} 0
-tetragon_tracingpolicy_kernel_memory_bytes{policy="amazing-one", policy_namespace=""} 0
-tetragon_tracingpolicy_kernel_memory_bytes{policy="amazing-one", policy_namespace="default"} 0
-tetragon_tracingpolicy_kernel_memory_bytes{policy="amazing-one", policy_namespace="kube-system"} 0
-tetragon_tracingpolicy_kernel_memory_bytes{policy="salad", policy_namespace=""} 0
+tetragon_tracingpolicy_kernel_memory_bytes{policy="pizza", policy_domain="static", policy_namespace=""} 0
+tetragon_tracingpolicy_kernel_memory_bytes{policy="pizza", policy_domain="grpc", policy_namespace=""} 0
+tetragon_tracingpolicy_kernel_memory_bytes{policy="amazing-one", policy_domain="static", policy_namespace=""} 0
+tetragon_tracingpolicy_kernel_memory_bytes{policy="amazing-one", policy_domain="static", policy_namespace="default"} 0
+tetragon_tracingpolicy_kernel_memory_bytes{policy="amazing-one", policy_domain="static", policy_namespace="kube-system"} 0
+tetragon_tracingpolicy_kernel_memory_bytes{policy="salad", policy_domain="static", policy_namespace=""} 0
 # HELP tetragon_tracingpolicy_loaded The number of loaded tracing policy by state.
 # TYPE tetragon_tracingpolicy_loaded gauge
 tetragon_tracingpolicy_loaded{state="disabled"} %d
@@ -60,6 +61,15 @@ tetragon_tracingpolicy_loaded{state="skipped"} %d
 		},
 	}
 	err := manager.AddTracingPolicy(context.TODO(), &tp1)
+	require.NoError(t, err)
+
+	// Same policy name in another domain must be distinguishable in metrics.
+	tp1Grpc := grpcTracingPolicy{GenericTracingPolicy: tracingpolicy.GenericTracingPolicy{
+		Metadata: v1.ObjectMeta{
+			Name: "pizza",
+		},
+	}}
+	err = manager.AddTracingPolicy(context.TODO(), &tp1Grpc)
 	require.NoError(t, err)
 
 	// Add three policies with the same name: one clusterwide, two namespaced
@@ -98,11 +108,17 @@ tetragon_tracingpolicy_loaded{state="skipped"} %d
 	err = manager.AddTracingPolicyWithState(context.TODO(), &tp5, sensors.SkippedState)
 	require.NoError(t, err)
 
-	err = testutil.CollectAndCompare(collector, expectedMetrics(0, 4, 0, 0, 0, 1))
+	err = testutil.CollectAndCompare(collector, expectedMetrics(0, 5, 0, 0, 0, 1))
 	require.NoError(t, err)
 
 	err = manager.DisableTracingPolicy(context.TODO(), "pizza", "", tp1.TpDomain())
 	require.NoError(t, err)
-	err = testutil.CollectAndCompare(collector, expectedMetrics(1, 3, 0, 0, 0, 1))
+	err = testutil.CollectAndCompare(collector, expectedMetrics(1, 4, 0, 0, 0, 1))
 	require.NoError(t, err)
 }
+
+type grpcTracingPolicy struct {
+	tracingpolicy.GenericTracingPolicy
+}
+
+func (g *grpcTracingPolicy) TpDomain() string { return "grpc" }
