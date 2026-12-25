@@ -16,6 +16,7 @@ import (
 var (
 	LabelPolicyNamespace = UnconstrainedLabel{Name: "policy_namespace", ExampleValue: "ns"}
 	LabelPolicy          = UnconstrainedLabel{Name: "policy", ExampleValue: "enforce"}
+	LabelPolicyDomain    = UnconstrainedLabel{Name: "policy_domain", ExampleValue: "static"}
 )
 
 // ConstrainedLabel represents a label with constrained cardinality.

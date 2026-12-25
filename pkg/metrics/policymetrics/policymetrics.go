@@ -55,6 +55,7 @@ var policyKernelMemory = metrics.MustNewCustomGauge(metrics.NewOpts(
 	nil, nil, []metrics.UnconstrainedLabel{
 		metrics.LabelPolicy,
 		metrics.LabelPolicyNamespace,
+		metrics.LabelPolicyDomain,
 	},
 ))
 
@@ -64,6 +65,7 @@ var selectorActions = metrics.MustNewCustomCounter(metrics.NewOpts(
 	nil, nil, []metrics.UnconstrainedLabel{
 		metrics.LabelPolicy,
 		metrics.LabelPolicyNamespace,
+		metrics.LabelPolicyDomain,
 		{Name: "hook", ExampleValue: consts.ExampleKprobeLabel},
 		{Name: "hook_index", ExampleValue: "0"},
 		{Name: "selector_index", ExampleValue: "0"},
@@ -141,7 +143,7 @@ func collect(ch chan<- prometheus.Metric) {
 	for _, policy := range list.Policies {
 		state := policy.State
 		counters[state]++
-		ch <- policyKernelMemory.MustMetric(float64(policy.KernelMemoryBytes), policy.Name, policy.Namespace)
+		ch <- policyKernelMemory.MustMetric(float64(policy.KernelMemoryBytes), policy.Name, policy.Namespace, policy.Domain)
 		collectSelectorActions(ch, policy)
 	}
 
@@ -162,6 +164,7 @@ func collectSelectorActions(ch chan<- prometheus.Metric, policy *tetragon.Tracin
 				float64(counter.count),
 				policy.Name,
 				policy.Namespace,
+				policy.Domain,
 				selector.GetHook(),
 				hookIndex,
 				selectorIndex,
@@ -176,12 +179,13 @@ func collectForDocs(ch chan<- prometheus.Metric) {
 	for _, state := range stateLabel.Values {
 		ch <- policyState.MustMetric(0, state)
 	}
-	ch <- policyKernelMemory.MustMetric(0, consts.ExamplePolicyLabel, consts.ExampleNamespace)
+	ch <- policyKernelMemory.MustMetric(0, consts.ExamplePolicyLabel, consts.ExampleNamespace, consts.ExamplePolicyDomain)
 	for _, action := range policyActionNames {
 		ch <- selectorActions.MustMetric(
 			0,
 			consts.ExamplePolicyLabel,
 			consts.ExampleNamespace,
+			consts.ExamplePolicyDomain,
 			consts.ExampleKprobeLabel,
 			"0",
 			"0",
