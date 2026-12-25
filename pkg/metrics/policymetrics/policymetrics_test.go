@@ -64,11 +64,11 @@ tetragon_tracingpolicy_loaded{state="skipped"} %d
 	require.NoError(t, err)
 
 	// Same policy name in another domain must be distinguishable in metrics.
-	tp1Grpc := grpcTracingPolicy{GenericTracingPolicy: tracingpolicy.GenericTracingPolicy{
+	tp1Grpc := grpcTracingPolicy{
 		Metadata: v1.ObjectMeta{
 			Name: "pizza",
 		},
-	}}
+	}
 	err = manager.AddTracingPolicy(context.TODO(), &tp1Grpc)
 	require.NoError(t, err)
 
