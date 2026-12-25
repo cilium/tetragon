@@ -20,6 +20,7 @@ import (
 	"github.com/cilium/tetragon/pkg/api/processapi"
 	"github.com/cilium/tetragon/pkg/cgroups"
 	"github.com/cilium/tetragon/pkg/logger"
+	"github.com/cilium/tetragon/pkg/reader/proc"
 	"github.com/cilium/tetragon/pkg/sensors/base"
 	"github.com/cilium/tetragon/pkg/sensors/exec/execvemap"
 	"github.com/cilium/tetragon/pkg/strutils"
@@ -172,6 +173,17 @@ func (r *BPFProcReader) scan(procPath string) ([]procs, map[uint32]struct{}, err
 	return processes, inInitTree, nil
 }
 
+// isProcInProcfs returns true if pid in procfs is the process that started at
+// ktime.
+func isProcInProcfs(procPath, pid string, ktime uint64) bool {
+	stats, err := proc.GetProcStatStrings(filepath.Join(procPath, pid))
+	if err != nil {
+		return false
+	}
+	start, err := proc.GetStatsKtime(stats)
+	return err == nil && start == ktime
+}
+
 // procFromScan builds the procs entry of a process found by the BPF scan so
 // that the startup event matches the one of the procfs scan. The binary path
 // and the arguments in execve_map are truncated, so the full ones are read
@@ -185,8 +197,15 @@ func procFromScan(procPath string, m *ebpf.Map, e *ProcScanEntry, v *execvemap.E
 		exe = v.Binary.Path[:min(int(v.Binary.PathLength), len(v.Binary.Path))]
 	}
 
+	// procfs is indexed by the pids of the pid namespace it was mounted in,
+	// which may not be the initial one. The same pid can then be another
+	// process, so only read from procfs if it is the one that was scanned.
+	inProcfs := isProcInProcfs(procPath, pidstr, e.Ktime)
+
 	var cmdline []byte
-	if !kernelThread {
+	if !kernelThread && !inProcfs {
+		cmdline = append([]byte{0}, v.Args.Buf[:min(int(v.Args.Len), len(v.Args.Buf))]...)
+	} else if !kernelThread {
 		if execPath, err := os.Readlink(filepath.Join(procPath, pidstr, "exe")); err == nil {
 			exe = []byte(execPath)
 		}
@@ -211,7 +230,7 @@ func procFromScan(procPath string, m *ebpf.Map, e *ProcScanEntry, v *execvemap.E
 		// The cwd is truncated, read the full one from procfs as the
 		// procfs scan does, and keep the truncated one if that fails.
 		if e.Flags&ProcScanCwdPathComponents != 0 {
-			if fullCwd, flags := getCWD(procPath, e.Pid); flags == 0 {
+			if fullCwd, flags := getCWD(procPath, e.Pid); inProcfs && flags == 0 {
 				cwd = fullCwd
 			} else {
 				cwdFlags = api.EventErrorPathComponents
