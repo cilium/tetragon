@@ -85,6 +85,10 @@ ifeq ($(NOOPT),1)
     GO_BUILD_FLAGS += -gcflags=$(GO_BUILD_GCFLAGS)
 endif
 GO_BUILD_FLAGS += -mod=vendor
+# grpcnotrace keeps golang.org/x/net/trace out. Its text/template use stops
+# the linker from dropping unused methods.
+GO_BUILD_TAGS = grpcnotrace
+GO_BUILD_FLAGS += -tags=$(GO_BUILD_TAGS)
 ifdef EXTRA_GO_BUILD_FLAGS
 	GO_BUILD_FLAGS += $(EXTRA_GO_BUILD_FLAGS)
 endif
@@ -93,7 +97,7 @@ GO_BUILD = CGO_ENABLED=0 GOARCH=$(GOARCH) $(GO) build $(GO_BUILD_FLAGS)
 GO_BUILD_HOOK = CGO_ENABLED=0 GOARCH=$(GOARCH) $(GO) -C contrib/tetragon-rthooks build $(GO_BUILD_FLAGS)
 
 GO_BUILD_FLAGS_NOK8S = $(subst version.Name=tetragon,version.Name=tetragon-nok8s,$(GO_BUILD_FLAGS))
-GO_BUILD_NOK8S = CGO_ENABLED=0 GOARCH=$(GOARCH) $(GO) build $(GO_BUILD_FLAGS_NOK8S) -tags nok8s
+GO_BUILD_NOK8S = CGO_ENABLED=0 GOARCH=$(GOARCH) $(GO) build $(GO_BUILD_FLAGS_NOK8S) -tags=$(GO_BUILD_TAGS),nok8s
 
 .PHONY: all
 all: tetragon-bpf tetragon tetra test-compile tester-progs protoc-gen-go-tetragon tetragon-bench
