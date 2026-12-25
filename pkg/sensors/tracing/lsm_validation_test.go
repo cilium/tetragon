@@ -78,31 +78,6 @@ spec:
 	require.ErrorIs(t, err, ErrNoReturnProbe)
 }
 
-func TestLsmValidationReturnActionsFromMacro(t *testing.T) {
-	if !bpf.HasLSMPrograms() || !config.EnableLargeProgs() {
-		t.Skip("LSM programs not supported on this kernel")
-	}
-
-	crd := `
-apiVersion: cilium.io/v1alpha1
-kind: TracingPolicy
-metadata:
-  name: "lsm-return-actions-macro"
-spec:
-  selectorsMacros:
-    ret:
-      matchReturnActions:
-      - action: Post
-  lsmhooks:
-  - hook: "file_open"
-    selectors:
-    - macros: ["ret"]
-`
-
-	err := checkCrd(t, crd)
-	require.ErrorIs(t, err, ErrNoReturnProbe)
-}
-
 func TestLsmValidationArgIndexOutOfBounds(t *testing.T) {
 	if !bpf.HasLSMPrograms() || !config.EnableLargeProgs() {
 		t.Skip("LSM programs not supported on this kernel")

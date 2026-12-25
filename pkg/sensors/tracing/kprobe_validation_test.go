@@ -38,7 +38,6 @@ func TestValidateSubStringSelectorFeatures(t *testing.T) {
 		operator      string
 		kfunc         string
 		selectorSpecs []v1alpha1.KProbeSelector
-		macros        map[string]v1alpha1.KProbeSelector
 	}{
 		{
 			name:     "direct SubString selector",
@@ -56,22 +55,10 @@ func TestValidateSubStringSelectorFeatures(t *testing.T) {
 				MatchArgs: []v1alpha1.ArgSelector{{Operator: "SubStringIgnCase"}},
 			}},
 		},
-		{
-			name:          "macro SubString selector",
-			operator:      "SubString",
-			kfunc:         "bpf_strnstr",
-			selectorSpecs: []v1alpha1.KProbeSelector{{Macros: []string{"substring"}}},
-			macros: map[string]v1alpha1.KProbeSelector{
-				"substring": {
-					MatchArgs: []v1alpha1.ArgSelector{{Operator: "SubString"}},
-				},
-			},
-		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.NoError(t, selectors.AppendMacrosSelectors(test.selectorSpecs, test.macros))
 			err := validateSubStringSelectorFeatures(test.selectorSpecs)
 			if bpf.HasKfunc(test.kfunc) {
 				require.NoError(t, err)
@@ -122,16 +109,6 @@ func TestValidateSignalActionsSmallProgs(t *testing.T) {
     selectors:
     - matchReturnActions:
       - action: Sigkill`, true},
-		{"kprobe Sigkill from macro", `
-  selectorsMacros:
-    kill:
-      matchActions:
-      - action: Sigkill
-  kprobes:
-  - call: "sys_getcpu"
-    syscall: true
-    selectors:
-    - macros: ["kill"]`, true},
 		{"uprobe Sigkill", `
   uprobes:
   - path: "/proc/self/exe"
@@ -214,19 +191,12 @@ func TestValidateReturnArgsActions(t *testing.T) {
 	tests := []struct {
 		name          string
 		selectorSpecs []v1alpha1.KProbeSelector
-		macros        map[string]v1alpha1.KProbeSelector
 		wantErr       string
 	}{
 		{
 			name:          "matchReturnArgs with matchActions",
 			selectorSpecs: []v1alpha1.KProbeSelector{{MatchReturnArgs: returnArgs, MatchActions: actions}},
 			wantErr:       "selectors[0]: matchActions can't be combined with matchReturnArgs",
-		},
-		{
-			name:          "matchActions added by macro",
-			selectorSpecs: []v1alpha1.KProbeSelector{{}, {MatchReturnArgs: returnArgs, Macros: []string{"kill"}}},
-			macros:        map[string]v1alpha1.KProbeSelector{"kill": {MatchActions: actions}},
-			wantErr:       "selectors[1]: matchActions can't be combined with matchReturnArgs",
 		},
 		{
 			name:          "matchActions before matchReturnArgs",
@@ -250,7 +220,6 @@ func TestValidateReturnArgsActions(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.NoError(t, selectors.AppendMacrosSelectors(test.selectorSpecs, test.macros))
 			err := validateReturnArgsActions(test.selectorSpecs)
 			if test.wantErr == "" {
 				require.NoError(t, err)
@@ -294,7 +263,6 @@ func TestValidateReturnSelectors(t *testing.T) {
 	tests := []struct {
 		name          string
 		selectorSpecs []v1alpha1.KProbeSelector
-		macros        map[string]v1alpha1.KProbeSelector
 		hasReturn     bool
 		wantErr       string
 	}{
@@ -309,12 +277,6 @@ func TestValidateReturnSelectors(t *testing.T) {
 			wantErr:       "selectors[0]: matchReturnActions requires return: true",
 		},
 		{
-			name:          "matchReturnArgs added by macro without return",
-			selectorSpecs: []v1alpha1.KProbeSelector{{Macros: []string{"ret"}}},
-			macros:        map[string]v1alpha1.KProbeSelector{"ret": {MatchReturnArgs: returnArgs}},
-			wantErr:       "selectors[0]: matchReturnArgs requires return: true",
-		},
-		{
 			name:          "return selectors with return",
 			selectorSpecs: []v1alpha1.KProbeSelector{{MatchReturnArgs: returnArgs, MatchReturnActions: actions}},
 			hasReturn:     true,
@@ -327,7 +289,6 @@ func TestValidateReturnSelectors(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.NoError(t, selectors.AppendMacrosSelectors(test.selectorSpecs, test.macros))
 			err := validateReturnSelectors(test.selectorSpecs, test.hasReturn)
 			if test.wantErr == "" {
 				require.NoError(t, err)
@@ -364,7 +325,6 @@ func TestValidateKprobeReturnOverride(t *testing.T) {
 	tests := []struct {
 		name          string
 		selectorSpecs []v1alpha1.KProbeSelector
-		macros        map[string]v1alpha1.KProbeSelector
 		wantErr       error
 		wantIndex     string
 	}{
@@ -375,12 +335,6 @@ func TestValidateKprobeReturnOverride(t *testing.T) {
 			wantIndex:     "selectors[1].matchReturnActions[1]",
 		},
 		{
-			name:          "Override in matchReturnActions added by macro",
-			selectorSpecs: []v1alpha1.KProbeSelector{{Macros: []string{"override"}}},
-			macros:        map[string]v1alpha1.KProbeSelector{"override": {MatchReturnActions: override}},
-			wantErr:       ErrReturnOverride,
-		},
-		{
 			name:          "Override in matchActions",
 			selectorSpecs: []v1alpha1.KProbeSelector{{MatchActions: override, MatchReturnActions: []v1alpha1.ActionSelector{{Action: "Post"}}}},
 		},
@@ -388,7 +342,6 @@ func TestValidateKprobeReturnOverride(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.NoError(t, selectors.AppendMacrosSelectors(test.selectorSpecs, test.macros))
 			err := validateKprobeReturnOverride(test.selectorSpecs)
 			require.ErrorIs(t, err, test.wantErr)
 			if test.wantIndex != "" {
