@@ -57,7 +57,8 @@ struct {
 	__type(value, struct __perf_event_attr);
 } attr_heap SEC(".maps");
 
-#define VM_EXEC 0x00000004
+#define VM_EXEC	  0x00000004
+#define PROT_EXEC 0x4
 
 #define ATTR_BIT_MMAP	 BIT_ULL(8)
 #define ATTR_BIT_MMAP2	 BIT_ULL(23)
@@ -110,12 +111,16 @@ loader_kprobe(struct pt_regs *ctx)
 
 	mmap_event = (struct perf_mmap_event *)PT_REGS_PARM2_CORE(ctx);
 
-	/* Send all events with valid build id, user space will sort
+	if (!BPF_CORE_READ(mmap_event, ino))
+		return 0;
+
+	if (!(BPF_CORE_READ(mmap_event, prot) & PROT_EXEC))
+		return 0;
+
+	/* Send all events from valid executables, user space will sort
 	 * out duplicates.
 	 */
 	msg->buildid_size = BPF_CORE_READ(mmap_event, build_id_size);
-	if (!msg->buildid_size)
-		return 0;
 
 	probe_read(&msg->buildid[0], sizeof(msg->buildid),
 		   _(&mmap_event->build_id[0]));

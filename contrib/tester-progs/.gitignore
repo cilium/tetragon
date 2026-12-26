@@ -5,6 +5,7 @@ sigkill-tester
 dup-tester
 trigger-test-events
 nop
+nop-no-build-id
 sigkill-unprivileged-user-ns-tester
 exit-leader
 exit-tester
