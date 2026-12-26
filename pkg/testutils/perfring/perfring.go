@@ -86,140 +86,116 @@ func ProcessEvents(t *testing.T, ctx context.Context, eventFn EventFn, wgStarted
 	ringBufMapName := filepath.Join(bpf.MapPrefixPath(), base.RingBufMapName)
 	var ringBufMap *ebpf.Map
 	var ringBufReader *ringbuf.Reader
+	var readersWG sync.WaitGroup
+	readersCtx, cancelReaders := context.WithCancel(ctx)
+	defer func() {
+		// Cancel both stream contexts so readers waiting to enqueue a
+		// sample can return.
+		cancelReaders()
+		// Close the readers to unblock Read calls (from readSample).
+		// Context cancellation alone cannot interrupt them.
+		perfReader.Close()
+		if ringBufReader != nil {
+			ringBufReader.Close()
+		}
+		// Wait for the reader goroutines to exit before returning.
+		readersWG.Wait()
+		if ringBufMap != nil {
+			ringBufMap.Close()
+		}
+	}()
+
 	if useBPFRingBuffer {
 		ringBufMap, err = ebpf.LoadPinnedMap(ringBufMapName, &pinOpts)
 		if err != nil {
 			t.Fatalf("opening pinned map '%s' failed: %v", ringBufMapName, err)
 		}
-		defer ringBufMap.Close()
 		ringBufReader, err = ringbuf.NewReader(ringBufMap)
 		if err != nil {
 			t.Fatalf("creating bpf ring buf reader failed: %v", err)
 		}
 	}
 
-	wgStarted.Done()
-
 	errChan := make(chan error, 2)
-	defer close(errChan)
-
-	complChan := make(chan bool, 2)
-	defer close(complChan)
 
 	// Create an events queue that both the ring buffers can send to.
 	// This means we can handle the events sequentially by reading from the
 	// queue, avoiding issues of handling events concurrently.
 	type testEvent struct {
-		RawSample    *[]byte
+		RawSample    []byte
 		ComplChecker *testsensor.CompletionChecker
-		Ctx          context.Context
-		CancelFunc   context.CancelFunc
+		StreamCtx    context.Context
+		CancelStream context.CancelFunc
 	}
 
 	eventsQueue := make(chan *testEvent, 65536) // arbitrary size for tests
 
-	var wg sync.WaitGroup
-	wg.Add(1)
-	ctxPerfRing, cancelPerfRing := context.WithCancel(ctx)
-	defer wg.Wait()
-
-	go func() {
-		defer wg.Done()
-
-		complChecker := testsensor.NewCompletionChecker()
-
-		for ctxPerfRing.Err() == nil {
-			record, err := perfReader.Read()
-			if err != nil {
-				if ctxPerfRing.Err() == nil && !errors.Is(err, os.ErrClosed) {
-					errChan <- fmt.Errorf("error reading perfring data: %w", err)
-				}
-				break
-			}
-
-			if complChecker.Done() || ctxPerfRing.Err() != nil {
-				break
-			}
-
-			if len(record.RawSample) > 0 {
-				eventsQueue <- &testEvent{&record.RawSample, complChecker, ctxPerfRing, cancelPerfRing}
-			}
-		}
-	}()
-
-	var ctxBPFRing context.Context
-	var cancelBPFRing context.CancelFunc
-	if useBPFRingBuffer {
-		// Service the BPF ring buffer.
-		ctxBPFRing, cancelBPFRing = context.WithCancel(ctx)
-		wg.Go(func() {
+	startReader := func(name string, readSample func() ([]byte, error)) {
+		streamCtx, cancelStream := context.WithCancel(readersCtx)
+		readersWG.Go(func() {
 			complChecker := testsensor.NewCompletionChecker()
 
-			for ctxBPFRing.Err() == nil {
-				record, err := ringBufReader.Read()
+			for streamCtx.Err() == nil {
+				sample, err := readSample()
 				if err != nil {
-					if ctxBPFRing.Err() == nil && !errors.Is(err, os.ErrClosed) {
-						errChan <- fmt.Errorf("error reading ringbuf data: %w", err)
+					if streamCtx.Err() == nil && !errors.Is(err, os.ErrClosed) {
+						errChan <- fmt.Errorf("error reading %s data: %w", name, err)
 					}
-					break
+					return
 				}
-
-				if complChecker.Done() || ctxBPFRing.Err() != nil {
-					break
+				if len(sample) == 0 {
+					continue
 				}
-
-				if len(record.RawSample) > 0 {
-					eventsQueue <- &testEvent{&record.RawSample, complChecker, ctxBPFRing, cancelBPFRing}
+				select {
+				case eventsQueue <- &testEvent{sample, complChecker, streamCtx, cancelStream}:
+				case <-streamCtx.Done():
+					return
 				}
 			}
 		})
 	}
 
-	complChanCount := 0
-	maxComplChan := 1
+	startReader("perfring", func() ([]byte, error) {
+		record, err := perfReader.Read()
+		return record.RawSample, err
+	})
 	if useBPFRingBuffer {
-		maxComplChan = 2
+		startReader("ringbuf", func() ([]byte, error) {
+			record, err := ringBufReader.Read()
+			return record.RawSample, err
+		})
+	}
+
+	wgStarted.Done()
+
+	readersRemaining := 1
+	if useBPFRingBuffer {
+		readersRemaining++
 	}
 	for {
 		select {
 		case event := <-eventsQueue:
-			_, events, handlerErr := observer.HandlePerfData(*event.RawSample)
+			if event.StreamCtx.Err() != nil {
+				continue
+			}
+			_, events, handlerErr := observer.HandlePerfData(event.RawSample)
 			if handlerErr != nil {
-				errChan <- fmt.Errorf("error handling ringbuf data: %w", handlerErr)
-				break
+				t.Fatalf("error handling ringbuf data: %v", handlerErr)
 			}
 			err = loopEvents(events, eventFn, event.ComplChecker)
 			if err != nil {
-				errChan <- fmt.Errorf("error loop event function returned: %w", err)
-				break
+				t.Fatalf("error loop event function returned: %v", err)
 			}
-			if event.ComplChecker.Done() && event.Ctx.Err() == nil {
-				event.CancelFunc()
-				complChan <- true
+			if event.ComplChecker.Done() && event.StreamCtx.Err() == nil {
+				event.CancelStream()
+				readersRemaining--
+				if readersRemaining == 0 {
+					return
+				}
 			}
 		case err := <-errChan:
-			cancelPerfRing()
-			if useBPFRingBuffer {
-				cancelBPFRing()
-			}
 			t.Fatal(err)
-		case <-complChan:
-			// Count how many ring buffer readers have completed and only close
-			// down when all have done so.
-			complChanCount++
-			if complChanCount >= maxComplChan {
-				perfReader.Close()
-				if useBPFRingBuffer {
-					ringBufReader.Close()
-				}
-				return
-			}
 		case <-ctx.Done():
-			// Wait for context cancel.
-			perfReader.Close()
-			if useBPFRingBuffer {
-				ringBufReader.Close()
-			}
 			return
 		}
 	}
