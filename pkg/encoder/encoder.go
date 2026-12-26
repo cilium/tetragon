@@ -175,7 +175,7 @@ func (p *ProtojsonEncoder) Encode(v any) error {
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintln(p.w, string(out)); err != nil {
+	if _, err := p.w.Write(append(out, '\n')); err != nil {
 		return err
 	}
 	return nil
