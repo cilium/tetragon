@@ -151,8 +151,8 @@ tetragon:
   # More information on RE2 syntax can be found [here](https://github.com/google/re2/wiki/Syntax).
   #
   # NOTE: When writing regular expressions in JSON, it is important to escape
-  # backslash characters. For instance `\Wpasswd\W?` would be written as
-  # `{"redact": "\\Wpasswd\\W?"}`.
+  # backslash characters. For instance `\W(passwd)\W?` would be written as
+  # `{"redact": ["\\W(passwd)\\W?"]}`.
   #
   # As a concrete example, the following will redact all passwords passed to
   # processes with the "--password" argument:
@@ -174,7 +174,7 @@ tetragon:
   # field. If not specified, it defaults to "*****".
   # This is useful for distinguishing different redaction rules:
   #
-  #   {"redact": ["--password(?:\\\\s+|=)(\\\\S*)"], "redact_str": "<redacted:password>"}
+  #   {"redact": ["--password(?:\\s+|=)(\\S*)"], "redact_str": "<redacted:password>"}
   #
   redactionFilters: ""
   # -- Name of the cluster where Tetragon is installed. Tetragon uses this value
