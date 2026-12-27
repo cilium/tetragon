@@ -10,6 +10,7 @@ var (
 	ExampleKprobeLabel   = "example_kprobe"
 	ExampleSyscallLabel  = "example_syscall"
 	ExampleNamespace     = "example-namespace"
+	ExamplePolicyDomain  = "static"
 	ExampleWorkload      = "example-workload"
 	ExamplePod           = "example-pod"
 	ExampleBinary        = "example-binary"

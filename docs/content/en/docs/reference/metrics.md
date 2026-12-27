@@ -390,6 +390,7 @@ The amount of kernel memory in bytes used by policy's sensors non-shared BPF map
 | label | values |
 | ----- | ------ |
 | `policy` | `example-tracingpolicy` |
+| `policy_domain` | `static` |
 | `policy_namespace` | `example-namespace` |
 
 ### `tetragon_tracingpolicy_loaded`
@@ -410,6 +411,7 @@ The total number of tracing policy actions observed per selector.
 | `hook ` | `example_kprobe` |
 | `hook_index` | `    0` |
 | `policy` | `example-tracingpolicy` |
+| `policy_domain` | `static` |
 | `policy_namespace` | `example-namespace` |
 | `selector_index` | `    0` |
 | `selector_label` | `example-selector` |
