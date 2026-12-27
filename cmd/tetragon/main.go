@@ -419,6 +419,12 @@ func tetragonExecuteCtx(ctx context.Context, cancel context.CancelFunc, ready fu
 		return fmt.Errorf("failed to move old tetragon base directory: %w", err)
 	}
 
+	// Start before loading BPF programs, which can take minutes, so that
+	// startup probes get NOT_SERVING instead of a closed port.
+	if option.Config.HealthServerAddress != "" {
+		_ = health.StartHealthServer(ctx, option.Config.HealthServerAddress, option.Config.HealthServerInterval)
+	}
+
 	if option.Config.PprofAddr != "" {
 		go func() {
 			if err := servePprof(option.Config.PprofAddr); err != nil {
@@ -626,10 +632,6 @@ func tetragonExecuteCtx(ctx context.Context, cancel context.CancelFunc, ready fu
 		if err = exporter.Start(); err != nil {
 			return err
 		}
-	}
-
-	if option.Config.HealthServerAddress != "" {
-		_ = health.StartHealthServer(ctx, option.Config.HealthServerAddress, option.Config.HealthServerInterval)
 	}
 
 	log.Info("Exporter configuration", "enabled", option.Config.ExportFilename != "", "fileName", option.Config.ExportFilename)
