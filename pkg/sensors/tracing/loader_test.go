@@ -64,11 +64,16 @@ spec:
 		t.Fatalf("Failed to ParseBuildID: %v\n", err)
 	}
 
+	testNopNoBuildID := testutils.RepoRootPath("contrib/tester-progs/nop-no-build-id")
+
 	loaderChecker := ec.NewProcessLoaderChecker("").
 		WithBuildid(bytesmatcher.Full(id)).
 		WithPath(sm.Full(testNop))
+	noBuildIDChecker := ec.NewProcessLoaderChecker("").
+		WithBuildid(bytesmatcher.Full(nil)).
+		WithPath(sm.Full(testNopNoBuildID))
 
-	checker := ec.NewUnorderedEventChecker(loaderChecker)
+	checker := ec.NewUnorderedEventChecker(loaderChecker, noBuildIDChecker)
 
 	obs, err := observertesthelper.GetDefaultObserverWithFile(t, ctx, testConfigFile, tus.Conf().TetragonLib, observertesthelper.WithMyPid())
 	if err != nil {
@@ -81,6 +86,9 @@ spec:
 		t.Fatalf("Failed to execute test binary: %s\n", err)
 	}
 	require.NoError(t, err)
+	if err := exec.Command(testNopNoBuildID).Run(); err != nil {
+		t.Fatalf("Failed to execute test binary: %s\n", err)
+	}
 
 	err = jsonchecker.JsonTestCheck(t, checker)
 	require.NoError(t, err)

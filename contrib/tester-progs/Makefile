@@ -9,6 +9,7 @@ PROGS = sigkill-tester \
 	trigger-test-events \
 	sigkill-unprivileged-user-ns-tester \
 	nop \
+	nop-no-build-id \
 	exit-leader \
 	exit-tester \
 	exit-code \
@@ -99,6 +100,9 @@ sigkill-unprivileged-user-ns-tester: sigkill-unprivileged-user-ns-tester.c
 
 nop: nop.c
 	$(GCC) -Wall $< -o $@ -lpthread
+
+nop-no-build-id: nop.c
+	$(GCC) -Wall -Wl,--build-id=none $< -o $@ -lpthread
 
 drop-privileges: drop-privileges.c
 	$(GCC) -Wall $< -o $@ -lpthread
