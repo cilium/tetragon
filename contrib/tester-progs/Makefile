@@ -60,6 +60,10 @@ LIBS =	libuprobe.so \
 	libuprobe-arg-target-2.so \
 	libtester.so
 
+# Prefer static libcap, so that the programs can be copied to other hosts. Some
+# distributions (e.g. Arch) only ship the shared library.
+LIBCAP := $(if $(filter /%,$(shell $(GCC) -print-file-name=libcap.a)),-l:libcap.a,-lcap)
+
 # musl variants of some programs, to test musl specific code paths (e.g. the
 # uprobe sopath override resolving libc through the program interpreter).
 # They are built only if a musl toolchain is available, e.g. musl-gcc from
@@ -86,16 +90,16 @@ threads-exit: threads-exit.c
 	$(GCC) -Wall -fno-inline $< -o $@ -lpthread
 
 capabilities-tester: capabilities-tester.c
-	$(GCC) -Wall $< -o $@ -l:libcap.a
+	$(GCC) -Wall $< -o $@ $(LIBCAP)
 
 change-capabilities: change-capabilities.c
-	$(GCC) -Wall $< -o $@ -l:libcap.a
+	$(GCC) -Wall $< -o $@ $(LIBCAP)
 
 exit-tester: exit-tester.c
 	$(GCC) -Wall $< -o $@ -lpthread
 
 sigkill-unprivileged-user-ns-tester: sigkill-unprivileged-user-ns-tester.c
-	$(GCC) -Wall $< -o $@ -l:libcap.a
+	$(GCC) -Wall $< -o $@ $(LIBCAP)
 
 nop: nop.c
 	$(GCC) -Wall $< -o $@ -lpthread
@@ -146,7 +150,7 @@ uprobe-test-2: uprobe-test-1
 	cp uprobe-test-1 uprobe-test-2
 
 capabilities-gained: capabilities-gained.c
-	$(GCC) -Wall $< -o $@ -l:libcap.a
+	$(GCC) -Wall $< -o $@ $(LIBCAP)
 
 usdt: usdt.c
 	$(GCC) -Wall $< -o $@
