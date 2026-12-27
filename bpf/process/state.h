@@ -8,6 +8,7 @@
 #include "compiler.h"
 #include "bpf_helpers.h"
 #include "errmetrics.h"
+#include "multi_kprobe.h"
 
 // Mirrored by StateScope* and StateOp* in pkg/selectors/kernel.go.
 enum {
@@ -31,20 +32,18 @@ struct state_value {
 	__u64 data;
 };
 
-struct {
-	__uint(type, BPF_MAP_TYPE_HASH);
-	__uint(max_entries, 1); // will be resized by agent when needed
-	__type(key, __u32);
-	__type(value, struct state_value);
-} tg_state_map SEC(".maps");
+POLICY_MAP(tg_state_map,
+	   __uint(type, BPF_MAP_TYPE_HASH);
+	   __uint(max_entries, 1); // will be resized by agent when needed
+	   POLICY_KEY(__u32);
+	   POLICY_VALUE(struct state_value););
 
-struct {
-	__uint(type, BPF_MAP_TYPE_HASH);
-	__uint(map_flags, BPF_F_NO_PREALLOC);
-	__uint(max_entries, 1); // will be resized by agent when needed
-	__type(key, struct state_key);
-	__type(value, struct state_value);
-} tg_scoped_state_map SEC(".maps");
+POLICY_MAP(tg_scoped_state_map,
+	   __uint(type, BPF_MAP_TYPE_HASH);
+	   __uint(map_flags, BPF_F_NO_PREALLOC);
+	   __uint(max_entries, 1); // will be resized by agent when needed
+	   POLICY_KEY(struct state_key);
+	   POLICY_VALUE(struct state_value););
 
 FUNC_INLINE int state_scoped_get_key(__u32 id, __u32 scope, struct state_key *key)
 {
@@ -84,14 +83,14 @@ FUNC_INLINE struct state_value *state_lookup(__u32 id, __u32 scope)
 	int err;
 
 	if (scope == STATE_SCOPE_SYSTEM)
-		return map_lookup_elem(&tg_state_map, &id);
+		return policy_lookup(&tg_state_map, &id);
 
 	err = state_scoped_get_key(id, scope, &key);
 	if (err) {
 		errmetrics(-err);
 		return 0;
 	}
-	return map_lookup_elem(&tg_scoped_state_map, &key);
+	return policy_lookup(&tg_scoped_state_map, &key);
 }
 
 FUNC_INLINE int state_update(__u32 id, __u32 scope, __u32 op, __u64 data)
@@ -121,10 +120,10 @@ FUNC_INLINE int state_update(__u32 id, __u32 scope, __u32 op, __u64 data)
 
 	switch (op) {
 	case STATE_OP_DELETE:
-		err = map_delete_elem(map, map_key);
+		err = policy_delete(map, map_key);
 		return err == -ENOENT ? 0 : err;
 	case STATE_OP_SET:
-		return map_update_elem(map, map_key, &value, BPF_ANY);
+		return policy_update(map, map_key, &value, BPF_ANY);
 	default:
 		return -EINVAL;
 	}
