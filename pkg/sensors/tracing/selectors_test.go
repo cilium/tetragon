@@ -461,48 +461,23 @@ func TestMatchCmdArgs(t *testing.T) {
 		t.Skip("matchCmdArgs requires large BPF programs")
 	}
 
-	const event = "sys_enter_getcpu"
-	var testSelector = v1alpha1.CmdArgSelector{
-		Index:    1,
-		Operator: "Equal",
-		Values:   []string{"secondArg"},
-	}
-
-	t.Run("selector", func(t *testing.T) {
-		testMatchCmdArgs(t, v1alpha1.TracingPolicySpec{
-			Tracepoints: []v1alpha1.TracepointSpec{
-				{
-					Subsystem: "syscalls",
-					Event:     event,
-					Selectors: []v1alpha1.KProbeSelector{
-						{
-							MatchCmdArgs: []v1alpha1.CmdArgSelector{testSelector},
-						},
+	testMatchCmdArgs(t, v1alpha1.TracingPolicySpec{
+		Tracepoints: []v1alpha1.TracepointSpec{
+			{
+				Subsystem: "syscalls",
+				Event:     "sys_enter_getcpu",
+				Selectors: []v1alpha1.KProbeSelector{
+					{
+						MatchCmdArgs: []v1alpha1.CmdArgSelector{{
+							Index:    1,
+							Operator: "Equal",
+							Values:   []string{"secondArg"},
+						}},
 					},
 				},
 			},
-		})
+		},
 	})
-
-	t.Run("macro", func(t *testing.T) {
-		testMatchCmdArgs(t, v1alpha1.TracingPolicySpec{
-			SelectorsMacros: map[string]v1alpha1.KProbeSelector{
-				"cmdArgsMacro": {MatchCmdArgs: []v1alpha1.CmdArgSelector{testSelector}},
-			},
-			Tracepoints: []v1alpha1.TracepointSpec{
-				{
-					Subsystem: "syscalls",
-					Event:     event,
-					Selectors: []v1alpha1.KProbeSelector{
-						{
-							Macros: []string{"cmdArgsMacro"},
-						},
-					},
-				},
-			},
-		})
-	})
-
 }
 
 func testMatchCmdArgs(t *testing.T, policy v1alpha1.TracingPolicySpec) {

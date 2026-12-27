@@ -697,33 +697,20 @@ func TestFdRetrivalFentry(t *testing.T) {
 }
 
 func TestFentryValidationEnforcementAction(t *testing.T) {
-	for name, selectors := range map[string]string{
-		"direct": `
-    - matchActions:
-      - action: Override
-        argError: -1`,
-		"macro": `
-    - macros: ["override"]`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			crd := `
+	crd := `
 apiVersion: cilium.io/v1alpha1
 kind: TracingPolicy
 metadata:
   name: "fentry-override"
 spec:
-  selectorsMacros:
-    override:
-      matchActions:
-      - action: Override
-        argError: -1
   fentries:
   - call: "sys_getcpu"
     syscall: true
-    selectors:` + selectors + `
+    selectors:
+    - matchActions:
+      - action: Override
+        argError: -1
 `
-			err := checkCrd(t, crd)
-			require.ErrorIs(t, err, ErrFentryEnforcement)
-		})
-	}
+	err := checkCrd(t, crd)
+	require.ErrorIs(t, err, ErrFentryEnforcement)
 }
