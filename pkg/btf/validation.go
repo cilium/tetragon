@@ -120,33 +120,33 @@ func ValidateKprobeSpec(bspec *btf.Spec, call string, kspec *v1alpha1.KProbeSpec
 	if kspec.Syscall {
 		ret, ok := proto.Return.(*btf.Int)
 		if !ok {
-			return errors.New("kprobe spec validation failed: syscall return type is not Int")
+			return fmt.Errorf("kprobe spec validation failed: syscall return type is not Int, but %s", proto.Return)
 		}
 		if canonicalKernelType(ret.Name) != "long" {
 			return fmt.Errorf("kprobe spec validation failed: syscall return type is not long, but %q", ret.Name)
 		}
 
 		if len(proto.Params) != 1 {
-			return errors.New("kprobe spec validation failed: syscall with more than one arg")
+			return fmt.Errorf("kprobe spec validation failed: syscall with %d args", len(proto.Params))
 		}
 
 		ptr, ok := proto.Params[0].Type.(*btf.Pointer)
 		if !ok {
-			return errors.New("kprobe spec validation failed: syscall arg is not pointer")
+			return fmt.Errorf("kprobe spec validation failed: syscall arg is not pointer, but %s", proto.Params[0].Type)
 		}
 
 		cnst, ok := ptr.Target.(*btf.Const)
 		if !ok {
-			return errors.New("kprobe spec validation failed: syscall arg is not const pointer")
+			return fmt.Errorf("kprobe spec validation failed: syscall arg is not const pointer, but points to %s", ptr.Target)
 		}
 
 		arg, ok := cnst.Type.(*btf.Struct)
 		if !ok {
-			return errors.New("kprobe spec validation failed: syscall arg is not const pointer to struct")
+			return fmt.Errorf("kprobe spec validation failed: syscall arg is not const pointer to struct, but to %s", cnst.Type)
 		}
 
 		if arg.Name != "pt_regs" {
-			return errors.New("kprobe spec validation failed: syscall arg is not const pointer to struct pt_regs")
+			return fmt.Errorf("kprobe spec validation failed: syscall arg is not const pointer to struct pt_regs, but to %s", arg)
 		}
 
 		// next try to deduce the syscall name.

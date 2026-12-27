@@ -160,16 +160,20 @@ func TestTypesCompatibleAcrossCompilers(t *testing.T) {
 func TestValidateSyscallReturnTypeAcrossCompilers(t *testing.T) {
 	const call = "__x64_sys_setns"
 
-	// BTF for `<retName> __x64_sys_setns(const struct pt_regs *)`, the shape
+	long := func(name string) btf.Type {
+		return &btf.Int{Name: name, Size: 8, Encoding: btf.Signed}
+	}
+
+	// BTF for `<ret> __x64_sys_setns(const struct pt_regs *)`, the shape
 	// ValidateKprobeSpec expects for a `syscall: true` spec.
-	syscallWrapperBTF := func(t *testing.T, retName string) *btf.Spec {
+	syscallWrapperBTF := func(t *testing.T, ret btf.Type) *btf.Spec {
 		t.Helper()
 
 		fn := &btf.Func{
 			Name:    call,
 			Linkage: btf.StaticFunc,
 			Type: &btf.FuncProto{
-				Return: &btf.Int{Name: retName, Size: 8, Encoding: btf.Signed},
+				Return: ret,
 				Params: []btf.FuncParam{{
 					Name: "regs",
 					Type: &btf.Pointer{Target: &btf.Const{Type: &btf.Struct{Name: "pt_regs"}}},
@@ -203,17 +207,24 @@ func TestValidateSyscallReturnTypeAcrossCompilers(t *testing.T) {
 	ks := &ksyms.Ksyms{}
 
 	t.Run("gcc", func(t *testing.T) {
-		require.NoError(t, ValidateKprobeSpec(syscallWrapperBTF(t, "long int"), call, kspec(), ks))
+		require.NoError(t, ValidateKprobeSpec(syscallWrapperBTF(t, long("long int")), call, kspec(), ks))
 	})
 
 	t.Run("clang", func(t *testing.T) {
-		require.NoError(t, ValidateKprobeSpec(syscallWrapperBTF(t, "long"), call, kspec(), ks))
+		require.NoError(t, ValidateKprobeSpec(syscallWrapperBTF(t, long("long")), call, kspec(), ks))
 	})
 
 	// A genuinely non-long return is still rejected, and named in the error.
 	t.Run("rejects non-long", func(t *testing.T) {
-		err := ValidateKprobeSpec(syscallWrapperBTF(t, "int"), call, kspec(), ks)
+		err := ValidateKprobeSpec(syscallWrapperBTF(t, long("int")), call, kspec(), ks)
 		require.ErrorContains(t, err, "syscall return type is not long")
 		require.ErrorContains(t, err, `"int"`)
+	})
+
+	// A non-Int return is rejected, and the actual type is named in the error.
+	t.Run("rejects non-Int", func(t *testing.T) {
+		err := ValidateKprobeSpec(syscallWrapperBTF(t, &btf.Struct{Name: "task_struct"}), call, kspec(), ks)
+		require.ErrorContains(t, err, "syscall return type is not Int")
+		require.ErrorContains(t, err, `Struct:"task_struct"`)
 	})
 }
