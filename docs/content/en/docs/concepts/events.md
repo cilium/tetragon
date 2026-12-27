@@ -240,7 +240,7 @@ More information on RE2 syntax can be found [here](https://github.com/google/re2
 
 {{< warning >}}
 When writing regular expressions in JSON, it is important to escape backslash
-characters. For instance `\Wpasswd\W?` would be written as `{"redact": "\\Wpasswd\\W?"}`.
+characters. For instance `\W(passwd)\W?` would be written as `{"redact": ["\\W(passwd)\\W?"]}`.
 {{< /warning >}}
 
 For more control, you can select which binary or binaries should have their
@@ -280,15 +280,15 @@ field to replace the default `"*****"`.
 This is useful for distinguishing different redaction rules in alerts:
 
 ```json
-{"redact": ["--password(?:\\\\s+|=)(\\\\S*)"], "redact_str": "<redacted:password>"}
+{"redact": ["--password(?:\\s+|=)(\\S*)"], "redact_str": "<redacted:password>"}
 ```
 
 Now, an event that contains the string `"--password=foo"` would have that string
 replaced with `"--password=<redacted:password>"`.
 
 ```json
-{"redact": ["(?i)--private[-_]?key(?:\\\\s+|=)(\\\\S+)"], "redact_str": "<redacted:private-key>"}
-{"redact": ["(?i)[a-z][a-z0-9+.-]*://[^\\\\s:/@]*:([^\\\\s@/]+)@"], "redact_str": "<redacted:url-credential>"}
+{"redact": ["(?i)--private[-_]?key(?:\\s+|=)(\\S+)"], "redact_str": "<redacted:private-key>"}
+{"redact": ["(?i)[a-z][a-z0-9+.-]*://[^\\s:/@]*:([^\\s@/]+)@"], "redact_str": "<redacted:url-credential>"}
 ```
 
 It's also possible to store only requested environment variables with
