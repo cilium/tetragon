@@ -18,6 +18,8 @@ import (
 
 	"github.com/cilium/ebpf"
 
+	"github.com/cilium/tetragon/pkg/selectors/feats"
+
 	"github.com/cilium/tetragon/pkg/cgtracker"
 
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
@@ -86,12 +88,21 @@ func (g *genericUsdt) LogAttrs(level slog.Level, msg string, attrs ...slog.Attr)
 	logger.GetLogger().LogAttrs(context.Background(), level, msg, attrs...)
 }
 
+// sectionUsdts is the section of the policy spec with the usdts, see
+// RegisterPolicyHooks.
+const sectionUsdts = "usdts"
+
 func init() {
 	usdt := &observerUsdtSensor{
 		name: "usdt sensor",
 	}
 	sensors.RegisterProbeType("generic_usdt", usdt)
 	observer.RegisterEventHandlerAtInit(ops.MSG_OP_GENERIC_USDT, handleGenericUsdt)
+	feats.RegisterPolicyHooks(sectionUsdts, func(spec *v1alpha1.TracingPolicySpec) []feats.PolicyHook {
+		return feats.HooksOf(spec.Usdts, func(us *v1alpha1.UsdtSpec) (string, []v1alpha1.KProbeSelector) {
+			return fmt.Sprintf("%s %s/%s", us.Path, us.Provider, us.Name), us.Selectors
+		})
+	})
 }
 
 func genericUsdtTableGet(id idtable.EntryID) (*genericUsdt, error) {
@@ -177,7 +188,7 @@ func createGenericUsdtSensor(
 
 	var selectorStatsBase uint32
 	for _, usdt := range spec.Usdts {
-		if err = validateSubStringSelectorFeatures(usdt.Selectors); err != nil {
+		if err = feats.ParseSelectorsObj(sectionUsdts, &usdt, usdt.Selectors).Validate(); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 		if err = validateNoReturnSelectors(usdt.Selectors, "usdts"); err != nil {

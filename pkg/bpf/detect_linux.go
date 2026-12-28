@@ -100,6 +100,10 @@ func HasTaskStorageHelper() bool {
 	return features.HaveProgramHelper(ebpf.Kprobe, asm.FnTaskStorageGet) == nil
 }
 
+func HasIterTaskVMANew() bool {
+	return HasKfunc("bpf_iter_task_vma_new")
+}
+
 // detectFentry checks if the kernel supports BPF fentry programs.
 // On amd64, the program type check is sufficient (trampolines landed with it in 5.5).
 // On other archs (e.g. arm64), trampolines came later than the program type, so we
@@ -739,6 +743,12 @@ func HasSubStringKfunc() bool {
 	return HasProgramLargeSize() && HasKfunc("bpf_strnstr")
 }
 
+// HasSubStringCaseKfunc returns true if the kernel supports the bpf_strncasestr kfunc
+// which is required for the SubString operator.
+func HasSubStringCaseKfunc() bool {
+	return HasProgramLargeSize() && HasKfunc("bpf_strncasestr")
+}
+
 // HasCopyFromUserStr returns true if the kernel supports the bpf_copy_from_user_str kfunc
 // which is required for many uprobe register-related tests.
 func HasCopyFromUserStr() bool {
@@ -919,31 +929,68 @@ type FeatureProbe struct {
 	Fn   func() bool
 }
 
+// FeatureProbes for each bpf feature tetragon probes. Use them to refer to a
+// feature, instead of building a FeatureProbe from its name and function.
+var (
+	OverrideReturnFeature                    = FeatureProbe{OverrideReturnProbe, HasOverrideHelper}
+	BuildIDFeature                           = FeatureProbe{BuildIDProbe, HasBuildId}
+	KprobeMultiFeature                       = FeatureProbe{KprobeMultiProbe, HasKprobeMulti}
+	UprobeMultiFeature                       = FeatureProbe{UprobeMultiProbe, HasUprobeMulti}
+	FmodRetFeature                           = FeatureProbe{FmodRetProbe, HasModifyReturn}
+	FmodRetSyscallFeature                    = FeatureProbe{FmodRetSyscallProbe, HasModifyReturnSyscall}
+	SignalHelperFeature                      = FeatureProbe{SignalHelperProbe, HasSignalHelper}
+	LargeProgsFeature                        = FeatureProbe{LargeProgsProbe, HasProgramLargeSize}
+	LinkPinFeature                           = FeatureProbe{LinkPinProbe, HasLinkPin}
+	LsmFeature                               = FeatureProbe{LsmProbe, HasLSMPrograms}
+	MissedStatsKprobeMultiFeature            = FeatureProbe{MissedStatsKprobeMultiProbe, HasMissedStatsKprobeMulti}
+	MissedStatsKprobeFeature                 = FeatureProbe{MissedStatsKprobeProbe, HasMissedStatsPerfEvent}
+	BatchUpdateFeature                       = FeatureProbe{BatchUpdateProbe, HasBatchAPI}
+	UprobeRefCtrOffsetFeature                = FeatureProbe{UprobeRefCtrOffsetProbe, HasUprobeRefCtrOffset}
+	AuditLoginUIDFeature                     = FeatureProbe{AuditLoginUIDProbe, HasAuditLoginuid}
+	ProbeWriteUserFeature                    = FeatureProbe{ProbeWriteUserProbe, HasProbeWriteUserHelper}
+	UprobeRegsChangeFeature                  = FeatureProbe{UprobeRegsChangeProbe, HasUprobeRegsChange}
+	UprobeImmediateCallerAddressAMD64Feature = FeatureProbe{UprobeImmediateCallerAddressAMD64Probe, HasUprobeImmediateCallerAddressAMD64}
+	MixBPFAndTailCallsFeature                = FeatureProbe{MixBPFAndTailCallsProbe, DetectMixBpfAndTailCalls}
+	FentryFeature                            = FeatureProbe{Fentry, HasFentryProgram}
+	GetFuncRetFeature                        = FeatureProbe{GetFuncRet, HasGetFuncRetHelper}
+	SubStringKfuncFeature                    = FeatureProbe{SubStringKfuncProbe, HasSubStringKfunc}
+	CopyFromUserStrFeature                   = FeatureProbe{CopyFromUserStr, HasCopyFromUserStr}
+	KtimeGetBootNsFeature                    = FeatureProbe{KtimeGetBootNsProbe, HasKtimeGetBootNs}
+	TaskStorageGetFeature                    = FeatureProbe{TaskStorageGet, HasTaskStorageHelper}
+	TaskIterAllProcsFeature                  = FeatureProbe{TaskIterAllProcs, HasTaskIterAllProcs}
+	IterTaskVMANewFeature                    = FeatureProbe{IterTaskVMANew, HasIterTaskVMANew}
+	SubStringCaseKfuncFeature                = FeatureProbe{SubStringCaseKfuncProbe, HasSubStringCaseKfunc}
+)
+
+// FeatureProbes lists all the feature probes, in the order they are logged
+// and reported by GetInfo.
 var FeatureProbes = []FeatureProbe{
-	{OverrideReturnProbe, HasOverrideHelper},
-	{BuildIDProbe, HasBuildId},
-	{KprobeMultiProbe, HasKprobeMulti},
-	{UprobeMultiProbe, HasUprobeMulti},
-	{FmodRetProbe, HasModifyReturn},
-	{FmodRetSyscallProbe, HasModifyReturnSyscall},
-	{SignalHelperProbe, HasSignalHelper},
-	{LargeProgsProbe, HasProgramLargeSize},
-	{LinkPinProbe, HasLinkPin},
-	{LsmProbe, HasLSMPrograms},
-	{MissedStatsKprobeMultiProbe, HasMissedStatsKprobeMulti},
-	{MissedStatsKprobeProbe, HasMissedStatsPerfEvent},
-	{BatchUpdateProbe, HasBatchAPI},
-	{UprobeRefCtrOffsetProbe, HasUprobeRefCtrOffset},
-	{AuditLoginUIDProbe, HasAuditLoginuid},
-	{ProbeWriteUserProbe, HasProbeWriteUserHelper},
-	{UprobeRegsChangeProbe, HasUprobeRegsChange},
-	{UprobeImmediateCallerAddressAMD64Probe, HasUprobeImmediateCallerAddressAMD64},
-	{MixBPFAndTailCallsProbe, DetectMixBpfAndTailCalls},
-	{Fentry, HasFentryProgram},
-	{GetFuncRet, HasGetFuncRetHelper},
-	{SubStringKfuncProbe, HasSubStringKfunc},
-	{CopyFromUserStr, HasCopyFromUserStr},
-	{KtimeGetBootNsProbe, HasKtimeGetBootNs},
-	{TaskStorageGet, HasTaskStorageHelper},
-	{TaskIterAllProcs, HasTaskIterAllProcs},
+	OverrideReturnFeature,
+	BuildIDFeature,
+	KprobeMultiFeature,
+	UprobeMultiFeature,
+	FmodRetFeature,
+	FmodRetSyscallFeature,
+	SignalHelperFeature,
+	LargeProgsFeature,
+	LinkPinFeature,
+	LsmFeature,
+	MissedStatsKprobeMultiFeature,
+	MissedStatsKprobeFeature,
+	BatchUpdateFeature,
+	UprobeRefCtrOffsetFeature,
+	AuditLoginUIDFeature,
+	ProbeWriteUserFeature,
+	UprobeRegsChangeFeature,
+	UprobeImmediateCallerAddressAMD64Feature,
+	MixBPFAndTailCallsFeature,
+	FentryFeature,
+	GetFuncRetFeature,
+	SubStringKfuncFeature,
+	CopyFromUserStrFeature,
+	KtimeGetBootNsFeature,
+	TaskStorageGetFeature,
+	TaskIterAllProcsFeature,
+	IterTaskVMANewFeature,
+	SubStringCaseKfuncFeature,
 }

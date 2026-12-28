@@ -14,6 +14,8 @@ import (
 
 	"github.com/cilium/ebpf"
 
+	"github.com/cilium/tetragon/pkg/selectors/feats"
+
 	"github.com/cilium/tetragon/pkg/api"
 	"github.com/cilium/tetragon/pkg/api/ops"
 	"github.com/cilium/tetragon/pkg/api/tracingapi"
@@ -57,12 +59,21 @@ type observerTracepointSensor struct {
 	name string
 }
 
+// sectionTracepoints is the section of the policy spec with the tracepoints,
+// see RegisterPolicyHooks.
+const sectionTracepoints = "tracepoints"
+
 func init() {
 	tp := &observerTracepointSensor{
 		name: "tracepoint sensor",
 	}
 	sensors.RegisterProbeType("generic_tracepoint", tp)
 	observer.RegisterEventHandlerAtInit(ops.MSG_OP_GENERIC_TRACEPOINT, handleGenericTracepoint)
+	feats.RegisterPolicyHooks(sectionTracepoints, func(spec *v1alpha1.TracingPolicySpec) []feats.PolicyHook {
+		return feats.HooksOf(spec.Tracepoints, func(tp *v1alpha1.TracepointSpec) (string, []v1alpha1.KProbeSelector) {
+			return tp.Subsystem + "/" + tp.Event, tp.Selectors
+		})
+	})
 }
 
 // genericTracepoint is the internal representation of a tracepoint
@@ -610,10 +621,7 @@ func createGenericTracepointSensor(
 	maps := []*program.Map{}
 	progs := make([]*program.Program, 0, len(tracepoints))
 	for _, tp := range tracepoints {
-		if err := validateSubStringSelectorFeatures(tp.Spec.Selectors); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
-		}
-		if err := validateSignalActions(tp.Spec.Selectors); err != nil {
+		if err := feats.ParseSelectorsObj(sectionTracepoints, tp.Spec, tp.Spec.Selectors).Validate(); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
 		if err := validateNoReturnSelectors(tp.Spec.Selectors, "tracepoints"); err != nil {

@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/cilium/tetragon/pkg/selectors/feats"
+
 	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/build"
 	"github.com/cilium/tetragon/pkg/celbpf"
@@ -72,11 +74,11 @@ func TestValidateSubStringSelectorFeatures(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			require.NoError(t, selectors.AppendMacrosSelectors(test.selectorSpecs, test.macros))
-			err := validateSubStringSelectorFeatures(test.selectorSpecs)
+			err := feats.ParseSelectorsObj(sectionKprobes, &v1alpha1.KProbeSpec{Call: "dentry_open"}, test.selectorSpecs).Validate()
 			if bpf.HasKfunc(test.kfunc) {
 				require.NoError(t, err)
 			} else {
-				require.EqualError(t, err, "can't use "+test.operator+" operator, no kernel support")
+				require.ErrorContains(t, err, "selectors[0]: missing kernel support for required bpf features:")
 			}
 			require.Equal(t, test.operator, test.selectorSpecs[0].MatchArgs[0].Operator)
 		})
@@ -159,7 +161,7 @@ func TestValidateSignalActionsSmallProgs(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			err := checkCrd(t, "apiVersion: cilium.io/v1alpha1\nkind: TracingPolicy\nmetadata:\n  name: signal-actions\nspec:"+test.spec+"\n")
 			if test.wantErr {
-				require.ErrorContains(t, err, "sigkill and signal actions require large progs support")
+				require.ErrorContains(t, err, "missing kernel support for required bpf features: "+feats.LargeProgsEnabledFeature.Name)
 			} else {
 				require.NoError(t, err)
 			}
@@ -203,7 +205,8 @@ spec:
       type: int
     selectors:
     -`+test.selector+"\n")
-			require.ErrorIs(t, err, selectors.ErrCelLargeProgs)
+			require.ErrorContains(t, err, "missing kernel support for required bpf features: "+
+				feats.LargeProgsEnabledFeature.Name+" (matchCEL selector or CelExpr operator)")
 		})
 	}
 }
