@@ -332,6 +332,7 @@ func New() *cobra.Command {
 		generate.New(),
 		tpListDomainsCmd(),
 	)
+	common.AddSubCommandIfNotNil(tpCmd, tpFeaturesCmd())
 
 	return tpCmd
 }
