@@ -110,7 +110,7 @@ func TestVerifyTetragonPrograms(t *testing.T) {
 		// Check if bpf_copy_from_user_str is available
 		if (strings.HasPrefix(fileName, "bpf_generic_uprobe") ||
 			strings.HasPrefix(fileName, "bpf_generic_usdt")) &&
-			!bpf.HasKfunc("bpf_copy_from_user_str") {
+			!bpf.HasCopyFromUserStr() {
 			t.Logf("%s ⊘ (no bpf_copy_from_user_str)", fileName)
 			continue
 		}

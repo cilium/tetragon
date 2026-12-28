@@ -13,6 +13,7 @@ import (
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 	"github.com/cilium/tetragon/pkg/policyconf"
 	"github.com/cilium/tetragon/pkg/policyfilter"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 )
 
 func TestPolicyModeWithMacros(t *testing.T) {
@@ -116,7 +117,8 @@ func TestPolicyModeWithMacros(t *testing.T) {
 						spec.Options = []v1alpha1.OptionSpec{{Name: "policy-mode", Value: mode}}
 					}
 
-					require.NoError(t, expandMacros(spec))
+					_, err := feats.ParsePolicyFeatures(spec)
+					require.NoError(t, err)
 					pi, err := newPolicyInfoFromSpec("", "", "macro-mode", policyfilter.NoFilterID, spec, nil)
 					require.NoError(t, err)
 					require.Equal(t, want, pi.specOpts.policyMode)
@@ -202,7 +204,7 @@ func TestPolicyModeWithMacrosEdgeCases(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := expandMacros(tc.spec)
+			_, err := feats.ParsePolicyFeatures(tc.spec)
 			if tc.wantErr {
 				require.Error(t, err)
 				return

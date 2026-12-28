@@ -14,12 +14,11 @@ import (
 
 	"github.com/cilium/ebpf"
 
-	"github.com/cilium/tetragon/pkg/selectors/feats"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 
 	"github.com/cilium/tetragon/pkg/api"
 	"github.com/cilium/tetragon/pkg/api/ops"
 	"github.com/cilium/tetragon/pkg/api/tracingapi"
-	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/cgtracker"
 	"github.com/cilium/tetragon/pkg/config"
 	"github.com/cilium/tetragon/pkg/eventhandler"
@@ -74,6 +73,9 @@ func init() {
 			return tp.Subsystem + "/" + tp.Event, tp.Selectors
 		})
 	})
+	feats.RegisterHookFeatureRule(sectionTracepoints, resolveHookFeatureRule(func(tp *v1alpha1.TracepointSpec) [][]v1alpha1.KProbeArg {
+		return [][]v1alpha1.KProbeArg{tp.Args}
+	}))
 }
 
 // genericTracepoint is the internal representation of a tracepoint
@@ -374,9 +376,6 @@ func buildArgsRaw(info *tracepoint.Tracepoint, specArgs []v1alpha1.KProbeArg) ([
 		}
 
 		if tpArg.Resolve != "" {
-			if !bpf.HasProgramLargeSize() {
-				return nil, errors.New("error: Resolve flag can be used on v5.4 kernel or higher")
-			}
 			fn := "__bpf_trace_" + info.Event
 
 			lastBTFType, btfArg, err := resolveBTFArg(fn, &tpArg, true)
@@ -621,9 +620,6 @@ func createGenericTracepointSensor(
 	maps := []*program.Map{}
 	progs := make([]*program.Program, 0, len(tracepoints))
 	for _, tp := range tracepoints {
-		if err := feats.ParseSelectorsObj(sectionTracepoints, tp.Spec, tp.Spec.Selectors).Validate(); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
-		}
 		if err := validateNoReturnSelectors(tp.Spec.Selectors, "tracepoints"); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}

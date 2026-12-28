@@ -82,7 +82,7 @@ func parseMatchCelExpr(
 	arg *v1alpha1.ArgSelector,
 	sig, data []v1alpha1.KProbeArg,
 ) error {
-	// The bpf features CEL filters need are validated by SelectorsObj.Validate.
+	// The bpf features CEL filters need are validated with the policy, see feats.PolicyFeatures.Validate.
 	arg_indexes, err := addMatchCelExpr(k.celExprFunctions, arg, sig, data)
 	if err != nil {
 		return err

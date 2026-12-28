@@ -149,7 +149,7 @@ spec:
 	})
 
 	t.Run("substring_map", func(t *testing.T) {
-		if !bpf.HasKfunc("bpf_strnstr") {
+		if !bpf.HasSubStringKfunc() {
 			t.Skip("skipping, no bpf_strnstr kfunc in kernel")
 		}
 
@@ -181,7 +181,7 @@ spec:
 	})
 
 	t.Run("substring_map_multi", func(t *testing.T) {
-		if !bpf.HasKprobeMulti() || !bpf.HasKfunc("bpf_strnstr") {
+		if !bpf.HasKprobeMulti() || !bpf.HasSubStringKfunc() {
 			t.Skip("skipping, kprobe multi or bpf_strnstr kfunc unavailable")
 		}
 
@@ -220,7 +220,7 @@ spec:
 	})
 
 	t.Run("substring_map_lsm", func(t *testing.T) {
-		if !bpf.HasLSMPrograms() || !config.EnableLargeProgs() || !bpf.HasKfunc("bpf_strnstr") {
+		if !bpf.HasLSMPrograms() || !config.EnableLargeProgs() || !bpf.HasSubStringKfunc() {
 			t.Skip("skipping, lsm programs or bpf_strnstr kfunc unavailable")
 		}
 

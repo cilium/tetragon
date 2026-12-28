@@ -18,7 +18,7 @@ import (
 
 	"github.com/cilium/ebpf"
 
-	"github.com/cilium/tetragon/pkg/selectors/feats"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 
 	"github.com/cilium/tetragon/pkg/cgtracker"
 
@@ -102,6 +102,13 @@ func init() {
 		return feats.HooksOf(spec.Usdts, func(us *v1alpha1.UsdtSpec) (string, []v1alpha1.KProbeSelector) {
 			return fmt.Sprintf("%s %s/%s", us.Path, us.Provider, us.Name), us.Selectors
 		})
+	})
+	feats.RegisterHookFeatureRule(sectionUsdts, feats.HookFeatureRule{
+		Desc: "string argument",
+		Match: func(spec any) bool {
+			return anyArg(isUserStringArg, spec.(*v1alpha1.UsdtSpec).Args)
+		},
+		Feats: []bpf.FeatureProbe{bpf.CopyFromUserStrFeature},
 	})
 }
 
@@ -188,9 +195,6 @@ func createGenericUsdtSensor(
 
 	var selectorStatsBase uint32
 	for _, usdt := range spec.Usdts {
-		if err = feats.ParseSelectorsObj(sectionUsdts, &usdt, usdt.Selectors).Validate(); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
-		}
 		if err = validateNoReturnSelectors(usdt.Selectors, "usdts"); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
@@ -555,8 +559,11 @@ func addUsdt(spec *v1alpha1.UsdtSpec, in *addUsdtIn, ids []idtable.EntryID, has 
 			}
 
 			if argType == gt.GenericStringType {
-				if !bpf.HasKfunc("bpf_copy_from_user_str") {
-					return ids, fmt.Errorf("can't preload string for argument %d", cfgIdx)
+				// The string arguments without resolve are validated by
+				// the "string argument" hook feature rule.
+				if arg.Resolve != "" && !bpf.CopyFromUserStrFeature.Fn() {
+					return ids, fmt.Errorf("can't preload string for argument %d: missing kernel support for required bpf features: %s",
+						cfgIdx, bpf.CopyFromUserStrFeature.Name)
 				}
 
 				preloadArgsCounter++

@@ -1262,7 +1262,11 @@ func TestParseMatchStates(t *testing.T) {
 	option.Config.ForceLargeProgs = false
 	option.Config.ForceSmallProgs = true
 	require.NoError(t, ParseMatchStates(&KernelSelectorState{}, nil, stateIDs))
-	require.ErrorContains(t, ParseMatchStates(&KernelSelectorState{}, states[:1], stateIDs), "large BPF programs")
+	// the small programs have no matchStates, the selectors that have some
+	// are rejected by the policy validation
+	state := &KernelSelectorState{}
+	require.NoError(t, ParseMatchStates(state, states[:1], stateIDs))
+	require.Empty(t, state.data.e)
 }
 
 func TestParseMatchActionMax(t *testing.T) {
@@ -1936,6 +1940,48 @@ func TestHasMatchCEL(t *testing.T) {
 	require.False(t, HasMatchCEL(nil))
 }
 
+func TestHasLargeProgsSelectors(t *testing.T) {
+	arg := v1alpha1.ArgSelector{Index: 0, Operator: "Equal", Values: []string{"1"}}
+	for _, test := range []struct {
+		name string
+		fn   func([]v1alpha1.KProbeSelector) bool
+		yes  v1alpha1.KProbeSelector
+		no   v1alpha1.KProbeSelector
+	}{
+		{"matchCmdArgs", HasMatchCmdArgs,
+			v1alpha1.KProbeSelector{MatchCmdArgs: []v1alpha1.CmdArgSelector{{Operator: "Equal"}}}, v1alpha1.KProbeSelector{}},
+		{"matchStates", HasMatchStates,
+			v1alpha1.KProbeSelector{MatchStates: []v1alpha1.StateSelector{{Name: "s"}}}, v1alpha1.KProbeSelector{}},
+		{"matchNamespaceChanges", HasMatchNamespaceChanges,
+			v1alpha1.KProbeSelector{MatchNamespaceChanges: []v1alpha1.NamespaceChangesSelector{{Operator: "In"}}}, v1alpha1.KProbeSelector{}},
+		{"matchUserCallers", HasMatchUserCallers,
+			v1alpha1.KProbeSelector{MatchUserCallers: []v1alpha1.UserCallerSelector{{Symbol: "main"}}}, v1alpha1.KProbeSelector{}},
+		{"matchArgs and matchData", HasMultipleArgFilters,
+			v1alpha1.KProbeSelector{MatchArgs: []v1alpha1.ArgSelector{arg}, MatchData: []v1alpha1.ArgSelector{arg}},
+			v1alpha1.KProbeSelector{MatchArgs: []v1alpha1.ArgSelector{arg}, MatchReturnArgs: []v1alpha1.ArgSelector{arg}}},
+		{"matchArgs and matchCEL", HasMultipleArgFilters,
+			v1alpha1.KProbeSelector{MatchArgs: []v1alpha1.ArgSelector{arg}, MatchCEL: &v1alpha1.CELExprSelector{}},
+			v1alpha1.KProbeSelector{MatchCEL: &v1alpha1.CELExprSelector{}}},
+		{"matchReturnArgs", HasMultipleArgFilters,
+			v1alpha1.KProbeSelector{MatchReturnArgs: []v1alpha1.ArgSelector{arg, arg}}, v1alpha1.KProbeSelector{}},
+		{"matchNamespaces", HasManyMatchNamespaces,
+			v1alpha1.KProbeSelector{MatchNamespaces: make([]v1alpha1.NamespaceSelector, MaxNamespacesSmall+1)},
+			v1alpha1.KProbeSelector{MatchNamespaces: make([]v1alpha1.NamespaceSelector, MaxNamespacesSmall)}},
+		{"matchBinaries Prefix", func(sels []v1alpha1.KProbeSelector) bool { return HasBinariesOperator(sels, SelectorOpPrefix) },
+			v1alpha1.KProbeSelector{MatchBinaries: []v1alpha1.BinarySelector{{Operator: "Prefix"}}},
+			v1alpha1.KProbeSelector{MatchBinaries: []v1alpha1.BinarySelector{{Operator: "In"}}}},
+		{"matchParentBinaries Prefix", func(sels []v1alpha1.KProbeSelector) bool { return HasBinariesOperator(sels, SelectorOpPrefix) },
+			v1alpha1.KProbeSelector{MatchParentBinaries: []v1alpha1.BinarySelector{{Operator: "Prefix"}}},
+			v1alpha1.KProbeSelector{MatchArgs: []v1alpha1.ArgSelector{{Operator: "Prefix"}}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			require.True(t, test.fn([]v1alpha1.KProbeSelector{{}, test.yes}))
+			require.False(t, test.fn([]v1alpha1.KProbeSelector{test.no}))
+			require.False(t, test.fn(nil))
+		})
+	}
+}
+
 func TestHasReturnOverride(t *testing.T) {
 	for _, action := range []string{"Override", "override"} {
 		require.True(t, HasReturnOverride([]v1alpha1.KProbeSelector{
@@ -1998,8 +2044,8 @@ func TestWritePostfixMaxLength(t *testing.T) {
 				}
 			}
 
-			// matchBinaries Postfix/NotPostfix is rejected earlier by
-			// ParseMatchBinary when large programs are unavailable, so
+			// matchBinaries Postfix/NotPostfix is rejected by the policy
+			// validation when large programs are unavailable, so
 			// writePostfixBinaries is only reachable with large programs.
 			if tc.largeProgs {
 				ks := NewKernelSelectorState(nil, nil, false, 0, nil, nil)

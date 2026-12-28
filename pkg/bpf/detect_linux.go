@@ -101,7 +101,7 @@ func HasTaskStorageHelper() bool {
 }
 
 func HasIterTaskVMANew() bool {
-	return HasKfunc("bpf_iter_task_vma_new")
+	return hasKfunc("bpf_iter_task_vma_new")
 }
 
 // detectFentry checks if the kernel supports BPF fentry programs.
@@ -701,7 +701,10 @@ func detectKfunc(name string) bool {
 	return true
 }
 
-func HasKfunc(name string) bool {
+// hasKfunc returns true if the kernel has the kfunc name. It is private so
+// that the kfuncs are always checked through the Has* functions of the
+// FeatureProbes, e.g. HasCopyFromUserStr, and not by name.
+func hasKfunc(name string) bool {
 	// If we are using an external BTF file, the loader might poison the kfunc calls,
 	// even if the kernel supports them.
 	// The kfunc fixup logic in the loader ignores the BTF file that tetragon passes
@@ -734,25 +737,25 @@ func HasKfunc(name string) bool {
 //
 // otherwise our loop code crosses 1mil instructions verifier limit.
 func HasIterNum() bool {
-	return HasKfunc("bpf_iter_num_new") && kernels.MinKernelVersion("6.9")
+	return hasKfunc("bpf_iter_num_new") && kernels.MinKernelVersion("6.9")
 }
 
 // HasSubStringKfunc returns true if the kernel supports the bpf_strnstr kfunc
 // which is required for the SubString operator.
 func HasSubStringKfunc() bool {
-	return HasProgramLargeSize() && HasKfunc("bpf_strnstr")
+	return HasProgramLargeSize() && hasKfunc("bpf_strnstr")
 }
 
 // HasSubStringCaseKfunc returns true if the kernel supports the bpf_strncasestr kfunc
 // which is required for the SubString operator.
 func HasSubStringCaseKfunc() bool {
-	return HasProgramLargeSize() && HasKfunc("bpf_strncasestr")
+	return HasProgramLargeSize() && hasKfunc("bpf_strncasestr")
 }
 
 // HasCopyFromUserStr returns true if the kernel supports the bpf_copy_from_user_str kfunc
 // which is required for many uprobe register-related tests.
 func HasCopyFromUserStr() bool {
-	return HasKfunc("bpf_copy_from_user_str")
+	return hasKfunc("bpf_copy_from_user_str")
 }
 
 // detectGlobalFuncArgTrusted checks for the 'arg:trusted' BTF decl tag on
@@ -819,8 +822,8 @@ func HasGlobalFuncArgTrusted() bool {
 // scan passes the iterated tasks to a global function with an 'arg:trusted'
 // argument.
 func HasTaskIterAllProcs() bool {
-	return HasKfunc("bpf_iter_task_new") && HasKfunc("bpf_iter_num_new") &&
-		HasKfunc("bpf_rcu_read_lock") && HasKfunc("bpf_task_from_pid") &&
+	return hasKfunc("bpf_iter_task_new") && hasKfunc("bpf_iter_num_new") &&
+		hasKfunc("bpf_rcu_read_lock") && hasKfunc("bpf_task_from_pid") &&
 		HasGlobalFuncArgTrusted()
 }
 

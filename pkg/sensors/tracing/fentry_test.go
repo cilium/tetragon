@@ -159,7 +159,8 @@ spec:
       index: 0
       type: int
 `)
-	require.ErrorContains(t, err, "require the bpf_get_func_ret helper")
+	require.ErrorContains(t, err, "missing kernel support for required bpf features: "+
+		bpf.GetFuncRet+" (return probe (return: true or a returnCopy argument))")
 }
 
 func TestFentryObjectLoad(t *testing.T) {
@@ -697,6 +698,11 @@ func TestFdRetrivalFentry(t *testing.T) {
 }
 
 func TestFentryValidationEnforcementAction(t *testing.T) {
+	// the missing fentry support is reported first, when the bpf features of
+	// the policy are validated
+	if !bpf.HasFentryProgram() {
+		t.Skip("fentry is not supported")
+	}
 	for name, selectors := range map[string]string{
 		"direct": `
     - matchActions:

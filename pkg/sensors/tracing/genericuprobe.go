@@ -24,7 +24,7 @@ import (
 	"github.com/cilium/ebpf"
 	lru "github.com/hashicorp/golang-lru/v2"
 
-	"github.com/cilium/tetragon/pkg/selectors/feats"
+	"github.com/cilium/tetragon/pkg/tracingpolicy/feats"
 
 	"github.com/cilium/tetragon/pkg/celbpf"
 	"github.com/cilium/tetragon/pkg/cgtracker"
@@ -187,12 +187,27 @@ func init() {
 	// see setUprobeFeatures
 	feats.RegisterFeatureRule(sectionUprobes, feats.FeatureRule{
 		Desc:  "Override, return Override or Set action on a uprobe",
-		Match: feats.AnyOf(selectors.HasOverride, selectors.HasReturnOverride, selectors.HasSet),
+		Match: feats.AnyMatcher(selectors.HasOverride, selectors.HasReturnOverride, selectors.HasSet),
 		Feats: []bpf.FeatureProbe{bpf.UprobeRegsChangeFeature},
+	})
+	feats.RegisterHookFeatureRule(sectionUprobes, feats.HookFeatureRule{
+		Desc: "string argument",
+		Match: func(spec any) bool {
+			up := spec.(*v1alpha1.UProbeSpec)
+			return anyArg(isUserStringArg, up.Args, up.Data)
+		},
+		Feats: []bpf.FeatureProbe{bpf.CopyFromUserStrFeature},
+	})
+	feats.RegisterHookFeatureRule(sectionUprobes, feats.HookFeatureRule{
+		Desc: "current_task source in data",
+		Match: func(spec any) bool {
+			return anyArg(hasCurrentTaskSource, spec.(*v1alpha1.UProbeSpec).Data)
+		},
+		Feats: []bpf.FeatureProbe{bpf.LargeProgsFeature},
 	})
 	feats.RegisterFeatureRule(sectionUprobes, feats.FeatureRule{
 		Desc:  "Override action with sopath on a uprobe",
-		Match: feats.AllOf(selectors.HasOverride, selectors.HasSODynamic),
+		Match: feats.AllMatchers(selectors.HasOverride, selectors.HasSODynamic),
 		Feats: append([]bpf.FeatureProbe{bpf.ProbeWriteUserFeature}, bpf.IterTaskVMANewFeature),
 	})
 }
@@ -738,8 +753,8 @@ func validateUprobeSpec(spec *v1alpha1.UProbeSpec, state *uprobeConfigState) err
 }
 
 // setUprobeFeatures records in has which optional features the uprobe
-// selectors use. The bpf features they require are validated by
-// SelectorsObj.Validate.
+// selectors use. The bpf features they require are validated with the
+// policy, see feats.PolicyFeatures.Validate.
 func setUprobeFeatures(spec *v1alpha1.UProbeSpec, has *uprobeHas) {
 	if selectors.HasReturnOverride(spec.Selectors) {
 		has.returnOverride = true
@@ -1104,9 +1119,6 @@ func createGenericUprobeSensor(
 
 	var selectorStatsBase uint32
 	for cfgIdx, uprobe := range spec.UProbes {
-		if err = feats.ParseSelectorsObj(sectionUprobes, &uprobe, uprobe.Selectors).Validate(); err != nil {
-			return nil, fmt.Errorf("validate selectors: %w", err)
-		}
 		if err = validateReturnArgsActions(uprobe.Selectors); err != nil {
 			return nil, fmt.Errorf("validate selectors: %w", err)
 		}
@@ -1276,16 +1288,10 @@ func getUprobeArgConfig(spec *v1alpha1.UProbeSpec, has *uprobeHas) (uprobeArgCon
 				// If we are getting string type from pt_regs register we can safely assume
 				// it's from user address, so we need to read it through preload.
 				if argType == gt.GenericStringType {
-					if !bpf.HasKfunc("bpf_copy_from_user_str") {
-						return fmt.Errorf("can't preload string for argument %d", i)
-					}
 					preloadArg = true
 					preloadArgsCounter++
 				}
 			} else if hasCurrentTaskSource(a) {
-				if !bpf.HasProgramLargeSize() {
-					return errors.New("error: Resolve flag can't be used for your kernel version. Please update to version 5.4 or higher or disable Resolve flag")
-				}
 				lastBTFType, btfArg, err := resolveBTFArg("", a, false)
 				if err != nil {
 					return fmt.Errorf("can't resolve current_task source: %s", a.Resolve)
@@ -1306,8 +1312,11 @@ func getUprobeArgConfig(spec *v1alpha1.UProbeSpec, has *uprobeHas) (uprobeArgCon
 			}
 
 			if argType == gt.GenericStringType {
-				if !bpf.HasKfunc("bpf_copy_from_user_str") {
-					return fmt.Errorf("can't preload string for argument %d", i)
+				// The string arguments without resolve are validated by
+				// the "string argument" hook feature rule.
+				if a.Resolve != "" && !bpf.CopyFromUserStrFeature.Fn() {
+					return fmt.Errorf("can't preload string for argument %d: missing kernel support for required bpf features: %s",
+						i, bpf.CopyFromUserStrFeature.Name)
 				}
 				preloadArg = true
 				preloadArgsCounter++

@@ -6,22 +6,25 @@
 package feats
 
 import (
+	"strings"
+
 	"github.com/cilium/tetragon/pkg/bpf"
 	"github.com/cilium/tetragon/pkg/config"
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 	"github.com/cilium/tetragon/pkg/selectors"
 )
 
-// The bpf features required by selectors are described by FeatureRules, kept
-// in a registry together with the sections of the policy spec they apply to
-// and the functions listing the hooks of each section (see
+// The bpf features required by selectors are described by FeatureRules, and
+// the ones required by hooks whatever their selectors by HookFeatureRules.
+// They are kept in a registry together with the sections of the policy spec
+// they apply to and the functions listing the hooks of each section (see
 // RegisterPolicyHooks).
 //
 // The OSS rules for all sections are registered by the init() below, and
 // each OSS sensor registers its sections and their rules from its own
 // init(). Other modules, e.g. with sensors of their own, can do the same with
-// RegisterPolicyHooks, RegisterFeatureRule and RegisterGlobalFeatureRule,
-// which must only be called from init() functions.
+// RegisterPolicyHooks, RegisterFeatureRule, RegisterGlobalFeatureRule and
+// RegisterHookFeatureRule, which must only be called from init() functions.
 
 func init() {
 	// Rules for all sections. The sections and their rules are registered
@@ -41,9 +44,38 @@ func init() {
 	// a regular argument filter, so its selector would never match.
 	RegisterGlobalFeatureRule(FeatureRule{
 		Desc:  "matchCEL selector or CelExpr operator",
-		Match: AnyOf(selectors.HasMatchCEL, MatchOperator(selectors.SelectorOpCelExpr)),
+		Match: AnyMatcher(selectors.HasMatchCEL, MatchOperator(selectors.SelectorOpCelExpr)),
 		Feats: []bpf.FeatureProbe{LargeProgsEnabledFeature, bpf.MixBPFAndTailCallsFeature},
 	})
+	// The small BPF programs only have the filters and the operators
+	// below in their large versions.
+	for _, rule := range []struct {
+		desc  string
+		match SelectorMatcher
+	}{
+		{"matchCmdArgs selector", selectors.HasMatchCmdArgs},
+		{"matchStates selector", selectors.HasMatchStates},
+		{"matchNamespaceChanges selector", selectors.HasMatchNamespaceChanges},
+		{"matchUserCallers selector", selectors.HasMatchUserCallers},
+		{"more than one argument filter", selectors.HasMultipleArgFilters},
+		{"more than 4 matchNamespaces", selectors.HasManyMatchNamespaces},
+		{"GT, LT or CapabilitiesGained operator", AnyMatcher(
+			MatchOperator(selectors.SelectorOpGT),
+			MatchOperator(selectors.SelectorOpLT),
+			MatchOperator(selectors.SelectorOpCapabilitiesGained),
+		)},
+		{"Prefix, NotPrefix, Postfix or NotPostfix matchBinaries operator", func(sels []v1alpha1.KProbeSelector) bool {
+			return selectors.HasBinariesOperator(sels,
+				selectors.SelectorOpPrefix, selectors.SelectorOpNotPrefix,
+				selectors.SelectorOpPostfix, selectors.SelectorOpNotPostfix)
+		}},
+	} {
+		RegisterGlobalFeatureRule(FeatureRule{
+			Desc:  rule.desc,
+			Match: rule.match,
+			Feats: []bpf.FeatureProbe{LargeProgsEnabledFeature},
+		})
+	}
 	// The small BPF programs don't send signals at all, so these actions
 	// would silently do nothing.
 	RegisterGlobalFeatureRule(FeatureRule{
@@ -71,8 +103,8 @@ func MatchOperator(op uint32) SelectorMatcher {
 	}
 }
 
-// AnyOf matches selectors matched by any of matchers.
-func AnyOf(matchers ...SelectorMatcher) SelectorMatcher {
+// AnyMatcher matches selectors matched by any of matchers.
+func AnyMatcher(matchers ...SelectorMatcher) SelectorMatcher {
 	return func(sels []v1alpha1.KProbeSelector) bool {
 		for _, m := range matchers {
 			if m(sels) {
@@ -83,8 +115,8 @@ func AnyOf(matchers ...SelectorMatcher) SelectorMatcher {
 	}
 }
 
-// AllOf matches selectors matched by all of matchers.
-func AllOf(matchers ...SelectorMatcher) SelectorMatcher {
+// AllMatchers matches selectors matched by all of matchers.
+func AllMatchers(matchers ...SelectorMatcher) SelectorMatcher {
 	return func(sels []v1alpha1.KProbeSelector) bool {
 		for _, m := range matchers {
 			if !m(sels) {
@@ -108,6 +140,48 @@ type FeatureRule struct {
 	Feats []bpf.FeatureProbe
 }
 
+// HookFeatureRule states that a hook accepted by Match requires Feats,
+// whatever its selectors, e.g. because of its arguments.
+type HookFeatureRule struct {
+	// Desc describes what the hook uses, e.g. "resolve on an argument". It
+	// is shown as the reason the features are required, and must be unique.
+	Desc string
+	// Match is called with the spec of the hook, e.g. a
+	// *v1alpha1.KProbeSpec. If nil, the rule applies to every hook of its
+	// section.
+	Match func(spec any) bool
+	Feats []bpf.FeatureProbe
+}
+
+// anyFeatureSep separates the names of the alternatives in the name of the
+// features returned by AnyFeature.
+const anyFeatureSep = "|"
+
+// AnyFeature returns a feature that is available if any of probes is, for
+// requirements that can be met in different ways. Its name joins the names of
+// probes, e.g. "override_return|fmodret_syscall": use Feature.Alternatives to
+// get them back.
+func AnyFeature(probes ...bpf.FeatureProbe) bpf.FeatureProbe {
+	if len(probes) == 1 {
+		return probes[0]
+	}
+	names := make([]string, 0, len(probes))
+	for _, p := range probes {
+		names = append(names, p.Name)
+	}
+	return bpf.FeatureProbe{
+		Name: strings.Join(names, anyFeatureSep),
+		Fn: func() bool {
+			for _, p := range probes {
+				if p.Fn() {
+					return true
+				}
+			}
+			return false
+		},
+	}
+}
+
 // PolicyHook is a hook of a tracing policy, with its selectors.
 type PolicyHook struct {
 	// Index is the index of the hook in its section of the policy spec.
@@ -115,8 +189,10 @@ type PolicyHook struct {
 	// Name identifies the hook in its section, e.g. the kprobe call.
 	Name string
 	// Spec is the spec of the hook, e.g. a *v1alpha1.KProbeSpec, passed to
-	// the FeatureRule.Hook filters.
-	Spec      any
+	// the FeatureRule.Hook filters and to the HookFeatureRule matchers.
+	Spec any
+	// Selectors are the selectors of the hook in the policy spec, not a
+	// copy: ParsePolicyFeatures expands their macros in place.
 	Selectors []v1alpha1.KProbeSelector
 }
 
@@ -149,9 +225,17 @@ type featureRegistry struct {
 	policyHooks  []policyHooks
 	globalRules  []FeatureRule
 	sectionRules map[string][]FeatureRule
+	hookRules    map[string][]HookFeatureRule
 }
 
-var registry = featureRegistry{sectionRules: map[string][]FeatureRule{}}
+func newFeatureRegistry() featureRegistry {
+	return featureRegistry{
+		sectionRules: map[string][]FeatureRule{},
+		hookRules:    map[string][]HookFeatureRule{},
+	}
+}
+
+var registry = newFeatureRegistry()
 
 // RegisterPolicyHooks registers a section of the policy spec, e.g. "kprobes",
 // with the function listing its hooks, see ParsePolicyFeatures. Rules can
@@ -171,4 +255,11 @@ func RegisterGlobalFeatureRule(rule FeatureRule) {
 // init().
 func RegisterFeatureRule(section string, rule FeatureRule) {
 	registry.sectionRules[section] = append(registry.sectionRules[section], rule)
+}
+
+// RegisterHookFeatureRule registers a rule for the hooks of a section of the
+// policy spec, registered with RegisterPolicyHooks. It must be called from
+// init().
+func RegisterHookFeatureRule(section string, rule HookFeatureRule) {
+	registry.hookRules[section] = append(registry.hookRules[section], rule)
 }
