@@ -82,8 +82,6 @@ type podInfo struct {
 }
 
 // delete containers from a pod based on their id, and return them
-// NB: in most cases there will be a single container, but we do not reject users adding a container
-// with the same id and different cgroup, so we return a list to cover all cases.
 func (pod *podInfo) delContainers(id string) []containerInfo {
 	var ret []containerInfo
 	for i := 0; i < len(pod.containers); i++ {
@@ -95,6 +93,24 @@ func (pod *podInfo) delContainers(id string) []containerInfo {
 		}
 	}
 	return ret
+}
+
+// delStaleContainers deletes containers with the given id whose cgroup id differs from cgID, and returns them.
+func (pod *podInfo) delStaleContainers(containerID string, cgID CgroupID) []containerInfo {
+	var stale []containerInfo
+
+	kept := pod.containers[:0]
+
+	for _, container := range pod.containers {
+		if container.id == containerID && container.cgID != cgID {
+			stale = append(stale, container)
+			continue
+		}
+		kept = append(kept, container)
+	}
+	pod.containers = kept
+
+	return stale
 }
 
 func (pod *podInfo) delCachedPolicy(polID PolicyID) {
@@ -123,34 +139,12 @@ func (pod *podInfo) hasPolicy(polID PolicyID) bool {
 	return false
 }
 
-// containerExists checks returns true if a container exists in the pod
-func (m *state) containerExists(pod *podInfo, containerID string, cgIDp *CgroupID) bool {
+// containerExists returns true if a container exists in the pod
+func (pod *podInfo) containerExists(containerID string) bool {
 	for i := range pod.containers {
-		container := &pod.containers[i]
-		if container.id != containerID {
-			continue
-		}
-
-		// we found a matching container id, if no cgroup id is given, return
-		if cgIDp == nil {
+		if pod.containers[i].id == containerID {
 			return true
 		}
-
-		// otherwise, also check that the cgroup id matches
-		if container.id == containerID && container.cgID == *cgIDp {
-			// container was already handled, return
-			return true
-		}
-
-		// issue  a warning and continue
-		// NB: if this happens, we might end up with multiple cgroup
-		// ids for the same container. Since we have no way of knowing
-		// which one is the correct, we keep both.
-		m.log.Warn("AddPodContainer: conflicting cgroup ids",
-			"pod-id", pod.id,
-			"container-id", containerID,
-			"old-cgroup-id", container.cgID,
-			"new-cgroup-id", *cgIDp)
 	}
 
 	return false
@@ -491,6 +485,8 @@ func cgIDPointerStr(p *CgroupID) string {
 // It will update the state for all containers that do not exist.
 // It takes an optional argument of a list of cgroup ids (one per container). If this list is empty,
 // the function will try to figure out the cgroup id on its own.
+// If a cgroup id is given for a known container and it differs from the stored one, the stale entry
+// is replaced and its cgroup id is removed from the policy maps.
 // Finally, it will scan over all the matching policies for the pod and update the policy maps.
 func (m *state) addPodContainers(pod *podInfo, containerIDs []string,
 	cgroupIDs []CgroupID, containerData []podhelpers.ContainerInfo) {
@@ -504,7 +500,20 @@ func (m *state) addPodContainers(pod *podInfo, containerIDs []string,
 		}
 		containerData := containerData[i]
 
-		if m.containerExists(pod, contID, cgIDptr) {
+		// Find and remove containers with the same container ID but a different cgroup ID from the policy map
+		if cgIDptr != nil {
+			if stale := pod.delStaleContainers(contID, *cgIDptr); len(stale) > 0 {
+				m.log.Info("addPodContainers: replacing stale cgroup id(s) for container",
+					"pod-id", pod.id,
+					"namespace", pod.namespace,
+					"container-id", contID,
+					"stale-containers", stale,
+					"new-cgroup-id", *cgIDptr)
+				m.delPodCgroupIDsFromPolicyMaps(pod, stale)
+			}
+		}
+
+		if pod.containerExists(contID) {
 			m.DebugLogWithCallers(4).Info("addPodContainers: container exists, skipping",
 				"pod-id", pod.id,
 				"namespace", pod.namespace,
@@ -606,8 +615,6 @@ func (m *state) addNewPod(podID PodID, namespace string, podLabels labels.Labels
 }
 
 // AddPodContainer informs policyfilter about a new container in a pod.
-// if the cgroup id of the container is known, cgID is not nil and it contains its value.
-//
 // The pod might or might not have been encountered before.
 func (m *state) AddPodContainer(podID PodID, namespace string, podLabels labels.Labels,
 	containerID string, cgID CgroupID, containerInfo podhelpers.ContainerInfo) error {
