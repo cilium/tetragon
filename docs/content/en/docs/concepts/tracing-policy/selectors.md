@@ -1504,8 +1504,14 @@ This action allows you to specify parameters for the `Post` action.
 to seconds, but post-fixing 'm' or 'h' will cause the value to be interpreted
 in minutes or hours. When this parameter is specified for an action, that
 action will check if the same action has fired, for the same thread, within
-the time window, with the same inspected arguments. (Only the first 40 bytes
-of each inspected argument is used in the matching. Only supported on kernels
+the time window, with the same inspected arguments. (On kernels v6.1 onwards,
+inspected arguments up to 8 bytes are compared verbatim, and longer arguments
+are compared using a 64-bit keyed SipHash-1-3 hash with a random per-agent
+128-bit key, so two different arguments can collide in the 64-bit space. Up to
+1024 bytes of strings, paths, and buffers are hashed along with the argument's
+length, while fixed-size struct arguments hash the first 40 bytes and the
+argument's length. On kernels v5.3 to v6.0, only the first 40 bytes of each
+inspected argument are used in matching directly. Only supported on kernels
 v5.3 onwards.)
 
 For example, you can specify a selector to only generate an event every 5

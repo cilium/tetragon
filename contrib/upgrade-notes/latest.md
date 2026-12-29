@@ -27,6 +27,12 @@ Depending on your setup, changes listed here might require a manual intervention
 
 ### TracingPolicy (k8s CRD)
 
+* On kernels v6.1 onwards, `Post` `rateLimit` now compares inspected arguments
+  longer than 8 bytes by a keyed 64-bit hash (SipHash-1-3) up to 1024 bytes for
+  strings, paths, and buffers (plus full length), and the first 40 bytes (plus
+  full length) for fixed-size structs. Policies that rate limit on long paths or
+  buffers may emit more events where distinct values previously shared a 40-byte
+  prefix. Older kernels (v5.3 to v6.0) are unchanged.
 * The TracingPolicy CRD now limits the number of hooks that can be defined within a single policy to a maximum of 128. If this limit is exceeded, the policy will be rejected by the Kubernetes API server. To resolve this, split your hooks across multiple TracingPolicies.
 * The TracingPolicy CRD now restricts `returnArgAction` to `TrackSock` and
   `UntrackSock`. Since v1.8.0 the agent fails to load a policy with any other

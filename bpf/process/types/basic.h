@@ -29,6 +29,9 @@
 #include "process/bpf_enforcer.h"
 #include "../syscall64.h"
 #include "process/ratelimit_maps.h"
+#ifdef __V61_BPF_PROG
+#include "hash.h"
+#endif
 #include "process/heap.h"
 #include "../bpf_mbset.h"
 #include "bpf_ktime.h"
@@ -2545,7 +2548,129 @@ FUNC_INLINE void do_action_signal(int signal)
 #define do_action_signal(signal)
 #endif /* __LARGE_BPF_PROG */
 
-#ifdef __LARGE_BPF_PROG
+#ifdef __V61_BPF_PROG
+_Static_assert(sizeof(struct tuple_type) <= TG_HASH64_MAX_LEN,
+	       "struct tuple_type must fit within TG_HASH64_MAX_LEN");
+
+/* Populated by the agent loader with a random per-process 128-bit key. */
+volatile const __u64 RATELIMIT_HASH_KEY[2];
+
+/*
+ * Only delimited, variable-length strings, paths, and buffers are hashed past
+ * sizeof(struct tuple_type). Fixed-size structs stay capped at 40 bytes so
+ * per-packet fields (such as skb->len), mutable socket state, and unwritten
+ * padding stay out of the key.
+ */
+FUNC_INLINE bool rate_limit_hash_full(int type)
+{
+	switch (type) {
+	case string_type:
+	case filename_ty:
+	case data_loc_type:
+	case file_ty:
+	case path_ty:
+	case dentry_type:
+	case fd_ty:
+	case kiocb_type:
+	case linux_binprm_type:
+	case char_buf:
+	case char_iovec:
+	case iov_iter_type:
+	case const_buf_type:
+		return true;
+	default:
+		return false;
+	}
+}
+
+FUNC_INLINE bool
+rate_limit(__u64 ratelimit_interval, __u64 ratelimit_scope, struct msg_generic_kprobe *e)
+{
+	__u64 curr_time = tg_get_ktime();
+	struct event_config *config;
+	__u64 *last_repeat_entry;
+	struct ratelimit_key *key;
+	int total = e->common.size;
+	__u64 k0, k1;
+	int i;
+
+	if (!ratelimit_interval)
+		return false;
+
+	key = ratelimit_heap_get();
+	if (!key)
+		return false;
+
+	config = map_lookup_elem(&config_map, &e->idx);
+	if (!config)
+		return false;
+
+	key->func_id = e->func_id;
+	key->action = e->action;
+	switch (ratelimit_scope) {
+	case ACTION_RATE_LIMIT_SCOPE_THREAD:
+		key->tid = e->tid;
+		break;
+	case ACTION_RATE_LIMIT_SCOPE_PROCESS:
+		key->tid = e->current.pid;
+		break;
+	case ACTION_RATE_LIMIT_SCOPE_GLOBAL:
+		key->tid = 0;
+		break;
+	default:
+		return false;
+	}
+
+	k0 = RATELIMIT_HASH_KEY[0];
+	k1 = RATELIMIT_HASH_KEY[1];
+	memset(key->arg_hash, 0, sizeof(key->arg_hash));
+
+	for (i = 0; i < MAX_POSSIBLE_ARGS; i++) {
+		int arg_off = e->argsoff[i];
+		int next_off = total;
+		int arg_size;
+		__u32 key_index;
+
+		if (config->idx[i] == -1)
+			break;
+		if (arg_off < 0 || arg_off > total)
+			break;
+		if (!is_arg_ok(e, i)) {
+			key->arg_hash[i] = tg_hash64_u64(e->arg_status[i], k0, k1);
+			continue;
+		}
+		if (i < MAX_POSSIBLE_ARGS - 1 && config->idx[i + 1] != -1) {
+			int candidate = e->argsoff[i + 1] - sizeof(arg_status_t);
+
+			if (candidate >= arg_off && candidate <= total)
+				next_off = candidate;
+		}
+		arg_size = next_off - arg_off;
+		if (arg_size <= 0)
+			continue;
+		if (!rate_limit_hash_full(config->arg[i]) &&
+		    arg_size > (int)sizeof(struct tuple_type))
+			arg_size = sizeof(struct tuple_type);
+		key_index = arg_off & 16383;
+		key->arg_hash[i] = tg_hash64((const __u8 *)&e->args[key_index], arg_size, k0, k1);
+	}
+
+	last_repeat_entry = map_lookup_elem(&ratelimit_map, key);
+	if (last_repeat_entry) {
+		/* The interval is in milliseconds. Compare with the last timestamp's
+		 * expiry: subtracting from the boot-relative clock wraps before uptime
+		 * reaches the interval. A concurrent newer timestamp counts as a repeat.
+		 */
+		if (curr_time < *last_repeat_entry + ratelimit_interval * 1000000) {
+			/* This event is too soon after the last matching event. */
+			return true;
+		}
+	}
+	/* As we're acting on this event, update the map with the current time. */
+	map_update_elem(&ratelimit_map, key, &curr_time, 0);
+	return false;
+}
+#elif defined(__LARGE_BPF_PROG)
 FUNC_INLINE bool
 rate_limit(__u64 ratelimit_interval, __u64 ratelimit_scope, struct msg_generic_kprobe *e)
 {

@@ -5,12 +5,15 @@ package program
 
 import (
 	"cmp"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/btf"
@@ -894,6 +897,47 @@ func installTailCalls(bpfDir string, spec *ebpf.CollectionSpec, coll *ebpf.Colle
 	return nil
 }
 
+const rateLimitHashKeyVar = "RATELIMIT_HASH_KEY"
+
+var (
+	rateLimitHashKeyOnce sync.Once
+	rateLimitHashKey     [2]uint64
+	rateLimitHashKeyErr  error
+)
+
+func getRateLimitHashKey() ([2]uint64, error) {
+	rateLimitHashKeyOnce.Do(func() {
+		var buf [16]byte
+		if _, err := rand.Read(buf[:]); err != nil {
+			rateLimitHashKeyErr = fmt.Errorf("generating %s: %w", rateLimitHashKeyVar, err)
+			return
+		}
+		rateLimitHashKey[0] = binary.LittleEndian.Uint64(buf[:8])
+		rateLimitHashKey[1] = binary.LittleEndian.Uint64(buf[8:])
+	})
+	return rateLimitHashKey, rateLimitHashKeyErr
+}
+
+// setRateLimitHashKey writes a process-wide random 128-bit SipHash-1-3 key into
+// .rodata when the program uses rate-limit hashing.
+func setRateLimitHashKey(spec *ebpf.CollectionSpec) error {
+	v, ok := spec.Variables[rateLimitHashKeyVar]
+	if !ok {
+		return nil
+	}
+	if !v.Constant() {
+		return fmt.Errorf("variable %s is not a constant", rateLimitHashKeyVar)
+	}
+	key, err := getRateLimitHashKey()
+	if err != nil {
+		return err
+	}
+	if err := v.Set(key); err != nil {
+		return fmt.Errorf("setting %s: %w", rateLimitHashKeyVar, err)
+	}
+	return nil
+}
+
 func rewriteConstants(spec *ebpf.CollectionSpec, consts map[string]any) error {
 	var missing []string
 
@@ -970,6 +1014,10 @@ func doLoadProgram(
 				return nil, fmt.Errorf("failed to rewrite program %s: %w", prog.Name, err)
 			}
 		}
+	}
+
+	if err := setRateLimitHashKey(spec); err != nil {
+		return nil, err
 	}
 
 	if load.RewriteConstants != nil {

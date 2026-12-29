@@ -1014,6 +1014,25 @@ FUNC_INLINE void do_uprobe_return_override(__s32 value)
 }
 #endif
 
+#ifdef __V61_BPF_PROG
+/*
+ * Global subprogram so the verifier checks rate_limit() once instead of
+ * re-verifying it for every do_action() state. Callers skip it when
+ * ratelimit_interval is 0 to avoid the extra heap lookup on the disabled path.
+ */
+__attribute__((noinline)) int
+rate_limit_check(__u64 ratelimit_interval, __u64 ratelimit_scope)
+{
+	heap_key_t key = heap_key();
+	struct msg_generic_kprobe *e;
+
+	e = map_lookup_elem(&process_call_heap, &key);
+	if (!e)
+		return 0;
+	return rate_limit(ratelimit_interval, ratelimit_scope, e);
+}
+#endif
+
 /**
  * do_action - Execute the action at index i in the action array.
  *
@@ -1058,10 +1077,14 @@ do_action(void *ctx, __u32 i, struct selector_action *actions, bool *post, bool 
 	case ACTION_POST: {
 		__u64 ratelimit_interval __maybe_unused = actions->act[++i];
 		__u64 ratelimit_scope __maybe_unused = actions->act[++i];
-#ifdef __LARGE_BPF_PROG
+#ifdef __V61_BPF_PROG
+		if (ratelimit_interval &&
+		    rate_limit_check(ratelimit_interval, ratelimit_scope))
+			*post = false;
+#elif defined(__LARGE_BPF_PROG)
 		if (rate_limit(ratelimit_interval, ratelimit_scope, e))
 			*post = false;
-#endif /* __LARGE_BPF_PROG */
+#endif /* __V61_BPF_PROG */
 		__u32 kernel_stack_trace = actions->act[++i];
 
 		if (kernel_stack_trace) {

@@ -115,6 +115,7 @@ CGROUP = bpf_cgroup_mkdir.o bpf_cgroup_rmdir.o bpf_cgroup_release.o bpf_cgtracke
 CGROUP += bpf_cgroup_mkdir_v511.o bpf_cgroup_rmdir_v511.o bpf_cgroup_release_v511.o
 BPFTEST = bpf_lseek.o
 BPFTEST += bpf_lseek_v511.o
+BPFTEST += raw_tp_test_hash.o raw_tp_test_hash_v61.o
 GLOB = raw_tp_test_glob.o
 
 OBJSDIR         := objs/

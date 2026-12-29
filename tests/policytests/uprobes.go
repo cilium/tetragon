@@ -1633,8 +1633,8 @@ spec:
 	}).
 	RegisterAtInit()
 
-// A rateLimit key holds the first 40 bytes of each argument's data, so calls
-// that differ in the 40th byte are not rate limited as repeats.
+// A rateLimit key covers at least the first 40 bytes of each argument's data,
+// so calls that differ in the 40th byte are not rate limited as repeats.
 var _ = policytest.NewBuilder("uprobe-rate-limit-key-bytes").WithLabels("uprobes").
 	WithSkip(func(si *policytest.SkipInfo) string {
 		if !si.AgentInfo.Probes[bpf.LargeProgsProbe] {

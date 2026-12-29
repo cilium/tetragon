@@ -5385,14 +5385,15 @@ spec:
 		require.NoError(t, cmdServer.Start())
 		time.Sleep(1 * time.Second)
 
-		// Generate 5 datagrams
+		// Generate 5 datagrams of varying sizes on one flow to confirm skb
+		// matching stays capped at its 40-byte tuple prefix.
 		socket, err := net.Dial("udp", "127.0.0.1:9468")
 		if err != nil {
 			t.Fatalf("failed dialing socket: %s", err)
 		}
 
-		for range 5 {
-			_, err := socket.Write([]byte("data"))
+		for i := range 5 {
+			_, err := socket.Write([]byte(strings.Repeat("x", i+1)))
 			if err != nil {
 				t.Fatalf("failed writing to socket: %s", err)
 			}
