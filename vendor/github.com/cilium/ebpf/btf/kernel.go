@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/cilium/ebpf/internal"
@@ -149,8 +150,8 @@ type Cache struct {
 
 // NewCache returns an empty Cache.
 //
-// Pass it to [CollectionOptions] to share kernel BTF across multiple
-// Collection loads.
+// Pass it to [ebpf.ProgramOptions] to share kernel BTF across multiple
+// Program or Collection loads.
 func NewCache() *Cache {
 	return &Cache{}
 }
@@ -249,7 +250,7 @@ func (c *Cache) Modules() ([]string, error) {
 	}
 
 	entries = slices.DeleteFunc(entries, func(s string) bool {
-		return s == "vmlinux"
+		return s == "vmlinux" || strings.HasSuffix(s, ".extra")
 	})
 
 	sort.Strings(entries)

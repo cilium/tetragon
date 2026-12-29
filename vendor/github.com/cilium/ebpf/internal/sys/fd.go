@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"strconv"
 
-	"github.com/cilium/ebpf/internal/testutils/testmain"
+	"github.com/cilium/ebpf/internal/testutils/fdtrace"
 	"github.com/cilium/ebpf/internal/unix"
 )
 
@@ -19,11 +19,11 @@ var ErrClosedFd = unix.EBADF
 const invalidFd = -1
 
 func newFD(value int) *FD {
-	testmain.TraceFD(value, 1)
+	fdtrace.TraceFD(value, 1)
 
 	fd := &FD{raw: value}
 	fd.cleanup = runtime.AddCleanup(fd, func(raw int) {
-		testmain.LeakFD(raw)
+		fdtrace.LeakFD(raw)
 		_ = unix.Close(raw)
 	}, fd.raw)
 	return fd
@@ -50,10 +50,16 @@ func (fd *FD) Uint() uint32 {
 // it. After this call, the underlying fd is no longer tied to the FD's
 // lifecycle.
 func (fd *FD) Disown() int {
+	// Keep this at the top since [runtime.Cleanup] doesn't hold a strong
+	// reference to fd. If called at the end, and if the caller doesn't
+	// reference fd after the call, GC can take place between reading fd.cleanup
+	// and invoking Stop. This makes Disown yield a closed fd and potentially
+	// closes an unrelated fd under high churn.
+	fd.cleanup.Stop()
+
 	value := fd.raw
-	testmain.ForgetFD(value)
+	fdtrace.ForgetFD(value)
 	fd.raw = invalidFd
 
-	fd.cleanup.Stop()
 	return value
 }
