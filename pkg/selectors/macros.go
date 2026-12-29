@@ -10,6 +10,49 @@ import (
 	"github.com/cilium/tetragon/pkg/k8s/apis/cilium.io/v1alpha1"
 )
 
+// ExpandPolicyMacros expands the selectors referenced by macros in every
+// hook of spec in place. Call it before validating selectors or determining
+// policy mode so that both see fields supplied by macros.
+func ExpandPolicyMacros(spec *v1alpha1.TracingPolicySpec) error {
+	for i := range spec.KProbes {
+		if err := AppendMacrosSelectors(spec.KProbes[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.kprobes[%d]: %w", i, err)
+		}
+	}
+
+	for i := range spec.Fentries {
+		if err := AppendMacrosSelectors(spec.Fentries[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.fentries[%d]: %w", i, err)
+		}
+	}
+
+	for i := range spec.UProbes {
+		if err := AppendMacrosSelectors(spec.UProbes[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.uprobes[%d]: %w", i, err)
+		}
+	}
+
+	for i := range spec.Tracepoints {
+		if err := AppendMacrosSelectors(spec.Tracepoints[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.tracepoints[%d]: %w", i, err)
+		}
+	}
+
+	for i := range spec.LsmHooks {
+		if err := AppendMacrosSelectors(spec.LsmHooks[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.lsmhooks[%d]: %w", i, err)
+		}
+	}
+
+	for i := range spec.Usdts {
+		if err := AppendMacrosSelectors(spec.Usdts[i].Selectors, spec.SelectorsMacros); err != nil {
+			return fmt.Errorf("spec.usdts[%d]: %w", i, err)
+		}
+	}
+
+	return nil
+}
+
 func AppendMacrosSelectors(selectors []v1alpha1.KProbeSelector, macros map[string]v1alpha1.KProbeSelector) error {
 	for i := range selectors {
 		selector := &selectors[i]

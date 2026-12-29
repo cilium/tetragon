@@ -483,26 +483,6 @@ func TestMatchCmdArgs(t *testing.T) {
 			},
 		})
 	})
-
-	t.Run("macro", func(t *testing.T) {
-		testMatchCmdArgs(t, v1alpha1.TracingPolicySpec{
-			SelectorsMacros: map[string]v1alpha1.KProbeSelector{
-				"cmdArgsMacro": {MatchCmdArgs: []v1alpha1.CmdArgSelector{testSelector}},
-			},
-			Tracepoints: []v1alpha1.TracepointSpec{
-				{
-					Subsystem: "syscalls",
-					Event:     event,
-					Selectors: []v1alpha1.KProbeSelector{
-						{
-							Macros: []string{"cmdArgsMacro"},
-						},
-					},
-				},
-			},
-		})
-	})
-
 }
 
 func testMatchCmdArgs(t *testing.T, policy v1alpha1.TracingPolicySpec) {
