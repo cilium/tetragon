@@ -5,7 +5,6 @@ package program
 
 import (
 	"bufio"
-	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -16,22 +15,8 @@ import (
 	"github.com/cilium/ebpf/btf"
 
 	"github.com/cilium/tetragon/pkg/kernels"
-	"github.com/cilium/tetragon/pkg/ksyms"
 	"github.com/cilium/tetragon/pkg/option"
 )
-
-// The cilium/ebpf library fails to load programs referencing ksyms when
-// kallsyms addresses are restricted (kptr_restrict), even for weak ksyms,
-// until we get https://github.com/cilium/ebpf/pull/2130.
-//
-// In such case (kptr_restrict set to 2) we set KSYMS_RESTRICTED rodata
-// variable, so the bpf code referencing ksyms is skipped by verifier, and
-// we replace the ksym references with zero value, so the library does not
-// try to resolve them.
-//
-// TODO: remove once we have the cilium/ebpf fix.
-
-const ksymsRestrictedVar = "KSYMS_RESTRICTED"
 
 // Cache the decision so the shared, frozen rodata map and every
 // subsequently loaded program use the same value.
@@ -74,29 +59,12 @@ func KsymsMissing() bool {
 	return ksymsMissing()
 }
 
-// handleKsymsRestricted checks kptr_restrict for each sensor/program load,
-// since the sysctl can change while Tetragon is running.
-func handleKsymsRestricted(spec *ebpf.CollectionSpec) (bool, error) {
-	v, ok := spec.Variables[ksymsRestrictedVar]
-	// kptr_restrict is checked on each load, because it can change at any time.
-	if !ok || !ksyms.KptrRestricted(option.Config.ProcFS) {
-		return false, nil
-	}
-	if err := v.Set(uint8(1)); err != nil {
-		return false, fmt.Errorf("rewriting constant %s: %w", ksymsRestrictedVar, err)
-	}
-	return true, nil
-}
-
-func handleKsyms(spec *ebpf.CollectionSpec) error {
-	restricted, err := handleKsymsRestricted(spec)
-	if err != nil {
-		return err
-	}
-	if restricted || KsymsMissing() {
+// handleKsyms strips ksym references from spec when the symbols are missing.
+// KSYMS_MISSING in the shared rodata config makes the bpf code skip them.
+func handleKsyms(spec *ebpf.CollectionSpec) {
+	if KsymsMissing() {
 		stripKsymRefs(spec)
 	}
-	return nil
 }
 
 // Replaces all loads of ksym variables (ld_imm64 instructions referencing
@@ -126,8 +94,8 @@ func stripKsymRefs(spec *ebpf.CollectionSpec) {
 				continue
 			}
 			// Replace all ksym loads with zero value, all ksym vars are used
-			// only when neither KSYMS_RESTRICTED nor KSYMS_MISSING is set,
-			// so the zero value is never used.
+			// only when KSYMS_MISSING is not set, so the zero value is
+			// never used.
 			prog.Instructions[i] = asm.LoadImm(ins.Dst, 0, asm.DWord).
 				WithSymbol(ins.Symbol()).
 				WithSource(ins.Source())
