@@ -56,7 +56,7 @@ github.com/blang/semver/v4
 # github.com/cespare/xxhash/v2 v2.3.0
 ## explicit; go 1.11
 github.com/cespare/xxhash/v2
-# github.com/cilium/ebpf v0.22.1-0.20261102151504-1aaba10f17a8
+# github.com/cilium/ebpf v0.22.1-0.20261227125812-afcaaa600d61
 ## explicit; go 1.26.0
 github.com/cilium/ebpf
 github.com/cilium/ebpf/asm
@@ -72,7 +72,7 @@ github.com/cilium/ebpf/internal/mountinfo
 github.com/cilium/ebpf/internal/platform
 github.com/cilium/ebpf/internal/sys
 github.com/cilium/ebpf/internal/sysenc
-github.com/cilium/ebpf/internal/testutils/testmain
+github.com/cilium/ebpf/internal/testutils/fdtrace
 github.com/cilium/ebpf/internal/tracefs
 github.com/cilium/ebpf/internal/unix
 github.com/cilium/ebpf/link

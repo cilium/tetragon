@@ -955,9 +955,7 @@ func doLoadProgram(
 		return nil, fmt.Errorf("loading collection spec failed: %w", err)
 	}
 
-	if err := handleKsyms(spec); err != nil {
-		return nil, err
-	}
+	handleKsyms(spec)
 
 	dropSplitFilterProgs(spec)
 
