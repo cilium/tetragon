@@ -14,6 +14,8 @@ description: "Additional resources to learn about Tetragon"
 
 ### Blog posts
 
+[Tetragon: Runtime Security with eBPF on Linux and Kubernetes](https://en.hackita.it/articoli/tetragon/) - HackITA, 2026
+
 [Tetragon 1.0: Kubernetes Security Observability & Runtime Enforcement with eBPF](https://isovalent.com/blog/post/tetragon-release-10/) - Thomas Graf, 2023
 
 [Tutorial: Setting Up a Cybersecurity Honeypot with Tetragon to Trigger Canary Tokens](https://isovalent.com/blog/post/tetragon-canary-tokens-tutorial/) - Dean Lewis, 2023
