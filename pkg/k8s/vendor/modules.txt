@@ -256,8 +256,6 @@ k8s.io/apiextensions-api/pkg/client/clientset/clientset/typed/apiextensions/v1be
 k8s.io/apiextensions-apiserver/pkg/apis/apiextensions
 k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1
 k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1beta1
-k8s.io/apiextensions-apiserver/pkg/client/clientset/clientset
-k8s.io/apiextensions-apiserver/pkg/client/clientset/clientset/typed/apiextensions/v1
 # k8s.io/apimachinery v0.38.0
 ## explicit; go 1.27.0
 k8s.io/apimachinery/pkg/api/equality
