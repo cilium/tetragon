@@ -18,6 +18,7 @@ import (
 	"github.com/cilium/tetragon/pkg/api"
 	tetragonAPI "github.com/cilium/tetragon/pkg/api/processapi"
 	"github.com/cilium/tetragon/pkg/option"
+	"github.com/cilium/tetragon/pkg/process"
 	"github.com/cilium/tetragon/pkg/watcher"
 )
 
@@ -127,4 +128,88 @@ func procfsInitExec(docker string) *MsgExecveEventUnix {
 			Filename: "/sbin/init",
 		},
 	}}
+}
+
+// An exec that the event cache gives up on must still release the process it
+// replaced, and leave the parent with the references it had before.
+func TestGrpcExecExpiryReleasesReplacedProcess(t *testing.T) {
+	const (
+		parentKtime = uint64(75200000000)
+		oldKtime    = uint64(21034975089403)
+		newKtime    = oldKtime + 100
+	)
+
+	for _, tc := range []struct {
+		name string
+		// flags of the exec. With EventClone it is the first exec after a
+		// fork and keeps the parent; without, its parent is the process it
+		// replaces.
+		flags         uint32
+		docker        string
+		missingParent bool
+		ancestors     bool
+	}{
+		{name: "no pod info", flags: api.EventExecve | api.EventClone, docker: "fake_container_container_id"},
+		{name: "no pod info, second exec", flags: api.EventExecve, docker: "fake_container_container_id"},
+		{name: "no pod info, ancestors", flags: api.EventExecve | api.EventClone, docker: "fake_container_container_id", ancestors: true},
+		{name: "no parent", flags: api.EventExecve | api.EventClone, missingParent: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			AllEvents = nil
+			enableK8s, enableAncestors := option.Config.EnableK8s, option.Config.EnableProcessAncestors
+			t.Cleanup(func() {
+				option.Config.EnableK8s, option.Config.EnableProcessAncestors = enableK8s, enableAncestors
+			})
+			option.Config.EnableK8s = true
+			option.Config.EnableProcessAncestors = tc.ancestors
+			dn := InitEnv[*MsgExecveEventUnix, *MsgExitEventUnix](t, watcher.NewFakeK8sWatcher(nil))
+
+			parentPid := BasePid.Add(1)
+			pid := BasePid.Add(1)
+
+			rootMsg, parentMsg, _, _ := CreateEvents[*MsgExecveEventUnix, *MsgExitEventUnix](pid, oldKtime, parentPid, parentKtime, "")
+			oldMsg, _ := CreateAncestorEvents[*MsgExecveEventUnix, *MsgExitEventUnix]("old", pid, oldKtime, parentPid, parentKtime, 0, "")
+			newMsg, exitMsg := CreateAncestorEvents[*MsgExecveEventUnix, *MsgExitEventUnix]("new", pid, newKtime, parentPid, parentKtime, oldKtime, tc.docker)
+			(*newMsg).Unix.Process.Flags = tc.flags
+
+			require.NotNil(t, (*rootMsg).HandleMessage())
+			require.NotNil(t, (*parentMsg).HandleMessage())
+			require.NotNil(t, (*oldMsg).HandleMessage())
+			rootRefs := GetProcessRefcntFromCache(t, 1, 0)
+			require.Equal(t, uint32(2), GetProcessRefcntFromCache(t, parentPid, parentKtime))
+
+			if tc.missingParent {
+				(*newMsg).Unix.Msg.Parent = tetragonAPI.MsgExecveKey{Pid: BasePid.Add(1), Ktime: parentKtime}
+			}
+
+			require.Nil(t, (*newMsg).HandleMessage())
+			dn.WaitNotifier(1)
+			require.Len(t, AllEvents, 1)
+
+			require.Nil(t, (*exitMsg).HandleMessage())
+			dn.WaitNotifier(1)
+			require.Len(t, AllEvents, 2)
+
+			assert.EventuallyWithT(t, func(c *assert.CollectT) {
+				for _, p := range []struct {
+					name  string
+					pid   uint32
+					ktime uint64
+					refs  uint32
+				}{
+					{"new process", pid, newKtime, 0},
+					{"replaced process", pid, oldKtime, 0},
+					{"parent", parentPid, parentKtime, 1},
+				} {
+					proc, err := process.Get(process.GetProcessID(p.pid, p.ktime))
+					if assert.NoError(c, err, p.name) {
+						assert.Equal(c, p.refs, proc.RefGet(), p.name)
+					}
+				}
+			}, 5*time.Second, 10*time.Millisecond)
+			if tc.ancestors {
+				assert.Equal(t, rootRefs-1, GetProcessRefcntFromCache(t, 1, 0), "ancestor")
+			}
+		})
+	}
 }

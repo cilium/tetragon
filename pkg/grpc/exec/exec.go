@@ -272,15 +272,40 @@ func (msg *MsgExecveEventUnix) Retry(internal *process.ProcessInternal, ev notif
 		// The eventmetrics will count further errors
 	}
 
-	// do we need to cleanup anything?
+	msg.cleanupFromCache()
+	return nil
+}
+
+// Expire cleans up the process this exec replaced once the event cache stops
+// retrying the exec. Before that it takes the parent and ancestor references
+// that Retry didn't get to, because the exit drops them either way.
+func (msg *MsgExecveEventUnix) Expire(timestamp uint64) {
+	internal, parent := process.GetParentProcessInternal(msg.Unix.Process.PID, timestamp)
+	if parent != nil && msg.Unix.Process.PID > 1 && !msg.RefCntDone[ParentRefCnt] {
+		parent.RefInc(process.RefParent)
+		msg.RefCntDone[ParentRefCnt] = true
+	}
+
+	if option.Config.EnableProcessAncestors && internal.NeededAncestors() && !msg.RefCntDone[AncestorsRefCnt] {
+		if ancestors, err := process.GetAncestorProcessesInternal(internal.UnsafeGetProcess().ParentExecId); err == nil {
+			for _, ancestor := range ancestors {
+				ancestor.RefInc(process.RefAncestor)
+			}
+			msg.RefCntDone[AncestorsRefCnt] = true
+		}
+	}
+
+	msg.cleanupFromCache()
+}
+
+// cleanupFromCache handles the exec's cleanup event, if it has one.
+func (msg *MsgExecveEventUnix) cleanupFromCache() {
 	if cleanupEvent := msg.getCleanupEvent(); cleanupEvent != nil {
-		// Retry() is going to be executed in the cache loop handling function, but
+		// Retry() and Expire() are executed in the cache loop handling function, but
 		// HandleMessage may enqueue something in the cache channel. To avoid a deadlock,
 		// execute the cleanup message handling in a separate goroutine.
 		go cleanupEvent.HandleMessage()
 	}
-
-	return nil
 }
 
 func (msg *MsgExecveEventUnix) HandleMessage() *tetragon.GetEventsResponse {
