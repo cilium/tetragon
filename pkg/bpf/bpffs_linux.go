@@ -277,3 +277,23 @@ func CheckOrMountCgroup2() error {
 func ConfigureResourceLimits() error {
 	return rlimit.RemoveMemlock()
 }
+
+// Remove the memlock limit before any BPF feature probe runs. Go initializes
+// package-level variables before main() starts, and packages that depend on
+// this one trigger feature probes from those variables: sensors/base, for
+// example, builds its program builders with config.ExecObj(), which probes
+// for large program support. A probe that fails for lack of memlock headroom
+// is not conclusive, so cilium/ebpf doesn't cache it and it may succeed later,
+// after the limit was raised. Decisions taken at package initialization time
+// can then disagree with decisions taken at load time, e.g. selecting the
+// tail-call execve object while computing the base sensor maps as if the
+// large-programs object had been selected (cilium/tetragon#6315).
+//
+// Errors are deliberately ignored here: without CAP_SYS_RESOURCE we cannot
+// raise the limit, and on kernels >= 5.11 BPF memory is accounted against the
+// memory cgroup, so RemoveMemlock is a no-op anyway. main() also calls
+// ConfigureResourceLimits() explicitly, which stays harmless as the call is
+// idempotent.
+func init() {
+	_ = ConfigureResourceLimits()
+}
