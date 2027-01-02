@@ -172,7 +172,7 @@ func (pi *ProcessInternal) UnsafeGetProcess() *tetragon.Process {
 //     a. if it is a setuid execution
 //     b. if it is a setgid execution
 //     c. if it is a filesystem capability execution
-//     d. Execution of an unlinked binary (shm, memfd, or deleted binaries)
+//     d. Execution of an unlinked binary (memfd, unlinked shared memory, or deleted binaries)
 //
 //     a b and c are subject to the --enable-process-cred flag
 func (pi *ProcessInternal) UpdateExecOutsideCache(cred bool) (*tetragon.Process, bool) {
